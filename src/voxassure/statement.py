@@ -87,7 +87,7 @@ def render(statement: dict[str, Any], metrics: dict[str, Any] | None) -> list[st
         if batch["first_day"] == batch["last_day"]
         else (f"{batch['first_day']}..{batch['last_day']}")
     )
-    lines = [f"ASSURANCE STATEMENT · batch {span} · {s['calls_audited']} calls · pack {pack}"]
+    lines = [f"ARGUS ASSURANCE STATEMENT · batch {span} · {s['calls_audited']} calls · pack {pack}"]
     verdicts = s["verdicts"]
     lines.append("Verdicts:           " + " · ".join(f"{k} {n}" for k, n in verdicts.items()))
     severity = s["violations_by_severity"]

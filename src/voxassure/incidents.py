@@ -16,7 +16,7 @@ from voxassure.canonical import sha256_hex
 from voxassure.policy.compiler import CompiledPolicy
 from voxassure.schema import Call, Outcome, Severity, Verdict
 
-SCHEMA = "voxassure-incident/1 (modelled on common AI-incident fields; no conformity claim)"
+SCHEMA = "argus-incident/1 (modelled on common AI-incident fields; no conformity claim)"
 EXCERPT_CHARS = 200
 
 
@@ -69,7 +69,7 @@ def incident_records(
             "borrower_ref": call.borrower_id,
             "ai_system": {"agent_id": call.agent_id, "agent_version": call.agent_version,
                           "purpose": call.purpose, "language": call.language},
-            "detected_by": {"system": "voxassure", "auditor_version": __version__,
+            "detected_by": {"system": "argus", "auditor_version": __version__,
                             "policy_pack": f"{policy.pack.pack}@{policy.pack.version}",
                             "policy_hash": policy.policy_hash},
             "verdict": verdict.verdict.value,

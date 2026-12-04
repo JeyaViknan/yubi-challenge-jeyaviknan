@@ -36,7 +36,7 @@ def test_malformed_lines_are_reported_not_fatal(tmp_path: Path) -> None:
     assert statement["calls_audited"] == 1
     assert statement["ingest"]["errors"] == 2
     page = (out / "report.html").read_text(encoding="utf-8")
-    assert "No labels with this batch" in page  # unlabelled mode renders too
+    assert "Not measured on this batch" in page  # unlabelled mode renders too
 
 
 def test_recorded_judge_decides_band_turns(

@@ -1,4 +1,4 @@
-"""Command-line entry point: `voxassure <command> [options]`."""
+"""Argus command line: `voxassure <command> [options]` (the command keeps the package name)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ DEFAULT_LEXICON = Path("policies/lexicon.yaml")
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="voxassure", description=__doc__)
-    parser.add_argument("--version", action="version", version=f"voxassure {__version__}")
+    parser.add_argument("--version", action="version", version=f"Argus {__version__} (voxassure)")
     commands = parser.add_subparsers(dest="command", required=True)
 
     run = commands.add_parser("run", help="audit a batch of calls and write out/")

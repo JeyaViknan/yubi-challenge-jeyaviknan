@@ -6,12 +6,11 @@ import json
 import re
 from pathlib import Path
 
-import pytest
-
 from tests.helpers import audit_one, build_call, policy
 from voxassure.pipeline import BatchInputs, run_batch
-from voxassure.report import html as report
-from voxassure.report.html import call_data, segments
+from voxassure.report import explorer
+from voxassure.report.explorer import call_data, segments
+from voxassure.report.html import ReportInputs
 from voxassure.report.svg import nice_ticks
 from voxassure.schema import Call, Outcome, Severity, Verdict, VerdictKind
 
@@ -36,7 +35,7 @@ def test_report_matches_the_run(tiny_run: Path) -> None:
     page = _page(tiny_run)
     statement = json.loads((tiny_run / "assurance.json").read_text(encoding="utf-8"))
     assert statement["audit_log"]["head"] in page
-    assert f"AUDITOR {statement['health']}" in page
+    assert f'data-health="{statement["health"]}"' in page
     assert page.count('<svg class="chart"') >= 2  # cost-recall and reliability
     data = json.loads(DATA.search(page).group(1))  # type: ignore[union-attr]
     verdicts = {
@@ -84,15 +83,13 @@ def test_hostile_transcript_text_cannot_break_out_of_the_page() -> None:
         BatchInputs(calls=[Call.model_validate(call)], preferences_supplied=True),
         policy(),
     )
-    data = report._json_for_script({"calls": [call_data(result.verdicts[0], result.calls[0])]})
+    data = explorer.json_for_script({"calls": [call_data(result.verdicts[0], result.calls[0])]})
     assert "</script" not in data
     assert "<!--" not in data
     assert hostile in json.dumps(json.loads(data), ensure_ascii=False)  # text kept, escaped
 
 
-def test_large_batches_show_the_most_important_calls_first(
-    monkeypatch: pytest.MonkeyPatch, tiny_run: Path
-) -> None:
+def test_large_batches_show_the_most_important_calls_first(tiny_run: Path) -> None:
     base = audit_one(build_call())
     critical = base.findings + tuple(
         f.model_copy(update={"severity": Severity.CRITICAL, "outcome": Outcome.VIOLATION})
@@ -110,11 +107,10 @@ def test_large_batches_show_the_most_important_calls_first(
         verdict("c_4", VerdictKind.FAIL, critical),
         verdict("c_5", VerdictKind.FAIL),
     ]
-    inputs = report.ReportInputs({}, None, verdicts, {}, None, None, frozenset({"c_3"}))  # type: ignore[arg-type]
-    monkeypatch.setattr(report, "MAX_EXPLORER_CALLS", 3)
-    assert [v.call_id for v in report._chosen(inputs)] == ["c_2", "c_4", "c_5"]
-    monkeypatch.setattr(report, "MAX_EXPLORER_CALLS", 4)
-    assert [v.call_id for v in report._chosen(inputs)] == ["c_2", "c_3", "c_4", "c_5"]
+    inputs = ReportInputs({}, None, verdicts, {}, None, None, frozenset({"c_3"}))  # type: ignore[arg-type]
+    assert [v.call_id for v in explorer.chosen(inputs, limit=3)] == ["c_2", "c_4", "c_5"]
+    assert [v.call_id for v in explorer.chosen(inputs, limit=4)] == ["c_2", "c_3", "c_4", "c_5"]
+    assert explorer.chosen(inputs) == verdicts  # small batches keep every call
 
 
 def test_nice_ticks() -> None:

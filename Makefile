@@ -1,4 +1,4 @@
-# VoxAssure developer and evaluator commands.
+# Argus developer and evaluator commands (Python package and command: voxassure).
 # `make run` is the one-command entry point: build the image, audit the sample, print the
 # assurance statement, write out/. Use INPUT=<dir> to audit your own data.
 

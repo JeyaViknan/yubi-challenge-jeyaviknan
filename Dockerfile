@@ -1,4 +1,4 @@
-# Production image for the VoxAssure auditor.
+# Production image for the Argus auditor (command: voxassure).
 # Base image pinned by multi-arch index digest (python 3.12.16, Debian trixie slim),
 # so the same reference resolves on linux/amd64 and linux/arm64.
 FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
