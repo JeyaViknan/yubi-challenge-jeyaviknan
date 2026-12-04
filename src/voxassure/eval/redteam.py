@@ -27,14 +27,18 @@ REDTEAM_CALLS = 1400  # about 200 calls per family
 
 
 def redteam_report(
-    policy: CompiledPolicy, seed: int = REDTEAM_SEED, n_calls: int = REDTEAM_CALLS
+    policy: CompiledPolicy,
+    seed: int = REDTEAM_SEED,
+    n_calls: int = REDTEAM_CALLS,
+    workers: int = 1,
 ) -> dict[str, Any]:
+    """The report does not depend on `workers` (the batch output is the same, I2)."""
     dataset = generate_set("redteam", seed, n_calls)
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         dataset.write(folder)
         (folder / "labels.jsonl").unlink()  # the auditor runs without labels
-        verdicts = run_batch(load_inputs(folder).batch, policy).verdicts
+        verdicts = run_batch(load_inputs(folder).batch, policy, workers=workers).verdicts
     labels = {label["call_id"]: label for label in dataset.labels}
     tallies = _tally(verdicts, labels)
     families: dict[str, Any] = {}

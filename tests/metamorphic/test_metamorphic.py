@@ -239,7 +239,9 @@ def _reverse_keys(value: Any) -> Any:
     return value
 
 
-def test_mr4_json_key_order_gives_byte_identical_output(tiny_sample: Path, tmp_path: Path) -> None:
+def test_mr4_json_key_order_gives_byte_identical_output(
+    tiny_sample: Path, tiny_run: Path, tmp_path: Path
+) -> None:
     reordered = tmp_path / "reordered"
     reordered.mkdir()
     for name in ("calls.jsonl", "accounts.jsonl", "preferences.jsonl"):
@@ -248,17 +250,19 @@ def test_mr4_json_key_order_gives_byte_identical_output(tiny_sample: Path, tmp_p
             json.dumps(_reverse_keys(json.loads(line)), ensure_ascii=False) for line in lines
         ]
         (reordered / name).write_text("\n".join(records) + "\n", encoding="utf-8")
-    outputs = []
-    for folder in (tiny_sample, reordered):
-        out = tmp_path / f"out_{folder.name}"
-        assert main(["run", "--input", str(folder), "--out", str(out)]) == 0
-        outputs.append(out)
+    out = tmp_path / "out_reordered"
+    assert main(["run", "--input", str(reordered), "--out", str(out)]) == 0
+    outputs = [tiny_run, out]  # tiny_run: the same command on the original folder
     for name in ("verdicts.jsonl", "ingest_errors.jsonl"):
         assert (outputs[0] / name).read_bytes() == (outputs[1] / name).read_bytes(), name
     first = json.loads((outputs[0] / "assurance.json").read_text(encoding="utf-8"))
     second = json.loads((outputs[1] / "assurance.json").read_text(encoding="utf-8"))
-    first.pop("recall_summary")  # only the original folder has labels
+    # Only the original folder has labels, so only it has recall and a sampling bound.
+    first.pop("recall_summary")
+    first["unflagged"]["bound"] = None
     assert first == second
+    for name in ("review_sample.jsonl", "audit_log.jsonl", "canaries.json"):
+        assert (outputs[0] / name).read_bytes() == (outputs[1] / name).read_bytes(), name
 
 
 # --- MR5-MR8 --------------------------------------------------------------------------

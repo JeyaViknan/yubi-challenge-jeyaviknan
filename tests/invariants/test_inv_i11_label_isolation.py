@@ -3,7 +3,8 @@
 Three checks:
 1. Static: no module imports the held-out or red-team families, except the evaluation
    modules that exist to use them, and the CLI only inside the `gen` and `redteam`
-   commands. Labels files are only read by the CLI's labelled mode, after verdicts.
+   commands. Labels files are only read by the run command's labelled mode
+   (runner.py), after the verdicts are written.
 2. Static, transitive: the module-level import closure of the auditor and of the
    classifier's training code contains no evaluation-only module and no `voxassure.eval`.
 3. Runtime: `voxassure run` in a fresh interpreter never loads those modules, and its
@@ -12,7 +13,6 @@ Three checks:
 
 from __future__ import annotations
 
-import ast
 import json
 import shutil
 import subprocess
@@ -22,8 +22,8 @@ from pathlib import Path
 import yaml
 
 from tests.helpers import ROOT
+from tests.imports import AUDITOR_ENTRY_POINTS, SRC, import_closure, imports, modules
 
-SRC = ROOT / "src"
 EVALUATION_ONLY = frozenset(
     {
         "voxassure.gen.heldout_families",
@@ -38,83 +38,32 @@ ALLOWED = {
     "voxassure.eval.redteam": {"<module>"},
     "voxassure.cli": {"_cmd_gen", "_cmd_redteam"},
 }
-AUDITOR_ENTRY_POINTS = (
-    "voxassure.pipeline",
-    "voxassure.policy.compiler",
-    "voxassure.guard",
-    "voxassure.fuzzy.cascade",
-    "voxassure.gen.training",
-)
-
-
-def _module_name(path: Path) -> str:
-    parts = list(path.relative_to(SRC).with_suffix("").parts)
-    if parts[-1] == "__init__":
-        parts.pop()
-    return ".".join(parts)
-
-
-def _modules() -> dict[str, Path]:
-    return {_module_name(path): path for path in sorted((SRC / "voxassure").rglob("*.py"))}
-
-
-def _imports(path: Path) -> list[tuple[str, str]]:
-    """(imported module, enclosing function or "<module>") for every import in a file."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    found: list[tuple[str, str]] = []
-
-    def visit(node: ast.AST, scope: str) -> None:
-        for child in ast.iter_child_nodes(node):
-            child_scope = scope
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                child_scope = child.name
-            if isinstance(child, ast.Import):
-                found.extend((alias.name, scope) for alias in child.names)
-            elif isinstance(child, ast.ImportFrom) and child.module:
-                found.append((child.module, scope))
-                found.extend((f"{child.module}.{alias.name}", scope) for alias in child.names)
-            visit(child, child_scope)
-
-    visit(tree, "<module>")
-    return found
 
 
 def test_inv_i11_evaluation_only_modules_are_imported_only_where_allowed() -> None:
     problems = []
-    for name, path in _modules().items():
-        for imported, scope in _imports(path):
+    for name, path in modules().items():
+        for imported, scope in imports(path):
             if imported in EVALUATION_ONLY and scope not in ALLOWED.get(name, set()):
                 problems.append(f"{name} imports {imported} in {scope}")
     assert problems == []
 
 
 def test_inv_i11_auditor_import_closure_is_clean() -> None:
-    modules = _modules()
-    graph = {
-        name: {imported for imported, scope in _imports(path) if scope == "<module>"}
-        for name, path in modules.items()
-    }
-    seen: set[str] = set()
-    stack = list(AUDITOR_ENTRY_POINTS)
-    while stack:
-        name = stack.pop()
-        if name in seen or name not in modules:
-            continue
-        seen.add(name)
-        stack.extend(graph[name])
+    seen = import_closure(AUDITOR_ENTRY_POINTS)
     assert {"voxassure.pipeline", "voxassure.gen.training"} <= seen
     assert seen & EVALUATION_ONLY == set()
     assert [name for name in seen if name.startswith("voxassure.eval")] == []
 
 
-def test_inv_i11_only_the_cli_reads_labels() -> None:
+def test_inv_i11_only_the_run_command_reads_labels() -> None:
     readers = [
         name
-        for name, path in _modules().items()
+        for name, path in modules().items()
         if "labels.jsonl" in path.read_text(encoding="utf-8")
         and not name.startswith(("voxassure.gen", "voxassure.eval"))
     ]
-    assert readers == ["voxassure.cli"]
+    assert readers == ["voxassure.runner"]  # labelled mode, after the verdicts are written
 
 
 RUN_THREE_WAYS = """

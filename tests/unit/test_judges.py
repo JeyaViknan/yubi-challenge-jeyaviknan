@@ -114,10 +114,13 @@ class _Server:
                     "bad_schema": b'{"decision": "yes"}',
                     "slow": b'{"decision": "clear", "confidence": 0.9}',
                 }[server.mode]
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    return  # "slow": the judge timed out and hung up, as the test intends
 
             def log_message(self, format: str, *args: Any) -> None:
                 return

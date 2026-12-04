@@ -42,3 +42,14 @@ def _first_calls(target: Path, n_calls: int) -> Path:
     for name in ("accounts.jsonl", "preferences.jsonl"):
         (target / name).write_bytes((source / name).read_bytes())
     return target
+
+
+@pytest.fixture(scope="session")
+def tiny_run(tiny_sample: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """`voxassure run` on the tiny sample (canaries on, one worker): its out/ folder.
+    Read-only: tests that change a file copy it first."""
+    from voxassure.cli import main
+
+    out = tmp_path_factory.mktemp("tiny_run")
+    assert main(["run", "--input", str(tiny_sample), "--out", str(out)]) == 0
+    return out

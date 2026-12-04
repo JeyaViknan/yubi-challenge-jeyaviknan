@@ -1,10 +1,21 @@
-"""Batch pipeline: ingest → per-call audit → cross-call rules → verdicts."""
+"""Batch pipeline: ingest → per-call audit → cross-call rules → verdicts.
+
+With `workers > 1` the per-call audits run in forked worker processes. Calls are split by
+a stable hash of `borrower_id` (where cross-call state lives in a streaming design) and
+the results are put back in batch order, so the output is byte-identical for any number
+of workers (invariant I2). Cross-call rules (R9) are computed once, in the parent.
+Workers are forked so they share the trained cascade instead of retraining; where fork
+is not available the audit runs in one process.
+"""
 
 from __future__ import annotations
 
+import multiprocessing
 from dataclasses import dataclass, field
+from typing import Any
 
-from voxassure.audit import audit_call
+from voxassure.audit import CallAudit, audit_call
+from voxassure.canonical import sha256_hex
 from voxassure.context import CallContext
 from voxassure.crosscall import window_count_findings
 from voxassure.ingest import IngestResult, ingest
@@ -27,6 +38,7 @@ class BatchInputs:
 class BatchResult:
     verdicts: list[Verdict]
     ingest: IngestResult
+    calls: list[Call] = field(default_factory=list)  # redacted, in verdict order
 
 
 def account_for(call: Call, accounts: dict[str, Account]) -> Account | None:
@@ -67,7 +79,10 @@ def escalating_rules(policy: CompiledPolicy) -> frozenset[str]:
 
 
 def run_batch(
-    inputs: BatchInputs, policy: CompiledPolicy, seen: dict[str, str] | None = None
+    inputs: BatchInputs,
+    policy: CompiledPolicy,
+    seen: dict[str, str] | None = None,
+    workers: int = 1,
 ) -> BatchResult:
     ingested = ingest(inputs.calls, seen)
     contexts = [_context(call, inputs, policy) for call in ingested.calls]
@@ -79,9 +94,8 @@ def run_batch(
 
     escalates = escalating_rules(policy)
     verdicts: list[Verdict] = []
-    for ctx in contexts:
+    for ctx, result in zip(contexts, _audit_all(contexts, policy, ingested, workers), strict=True):
         call_id = ctx.call.call_id
-        result = audit_call(ctx, policy, ingested.issues.get(call_id, []))
         verdicts.append(
             assemble(
                 call_id=call_id,
@@ -93,4 +107,47 @@ def run_batch(
                 input_hash=ingested.hashes[call_id],
             )
         )
-    return BatchResult(verdicts=verdicts, ingest=ingested)
+    return BatchResult(verdicts=verdicts, ingest=ingested, calls=[c.call for c in contexts])
+
+
+def partition(contexts: list[CallContext], workers: int) -> list[list[int]]:
+    """Call positions per worker, by a stable hash of the borrower (or the call)."""
+    parts: list[list[int]] = [[] for _ in range(workers)]
+    for position, ctx in enumerate(contexts):
+        key = ctx.call.borrower_id or ctx.call.call_id
+        parts[int(sha256_hex(key)[:8], 16) % workers].append(position)
+    return parts
+
+
+# The job the forked workers read: set just before the pool starts, cleared after.
+_JOB: dict[str, Any] = {}
+
+
+def _audit_part(positions: list[int]) -> list[CallAudit]:
+    contexts, policy, ingested = _JOB["contexts"], _JOB["policy"], _JOB["ingested"]
+    return [
+        audit_call(contexts[i], policy, ingested.issues.get(contexts[i].call.call_id, []))
+        for i in positions
+    ]
+
+
+def _audit_all(
+    contexts: list[CallContext], policy: CompiledPolicy, ingested: IngestResult, workers: int
+) -> list[CallAudit]:
+    can_fork = "fork" in multiprocessing.get_all_start_methods()
+    if workers <= 1 or len(contexts) < 2 or not can_fork:
+        return [
+            audit_call(ctx, policy, ingested.issues.get(ctx.call.call_id, [])) for ctx in contexts
+        ]
+    parts = partition(contexts, workers)
+    _JOB.update(contexts=contexts, policy=policy, ingested=ingested)
+    try:
+        with multiprocessing.get_context("fork").Pool(workers) as pool:
+            results = pool.map(_audit_part, parts)
+    finally:
+        _JOB.clear()
+    audits: list[CallAudit | None] = [None] * len(contexts)
+    for positions, found in zip(parts, results, strict=True):
+        for position, audit in zip(positions, found, strict=True):
+            audits[position] = audit
+    return [audit for audit in audits if audit is not None]

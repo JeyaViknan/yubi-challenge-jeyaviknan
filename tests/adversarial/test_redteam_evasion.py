@@ -28,8 +28,10 @@ def _recorded() -> dict[str, Any]:
 
 @lru_cache(maxsize=1)
 def _current() -> dict[str, Any]:
+    """Audited with 4 worker processes to keep the default suite fast; the report is the
+    same for any worker count (I2), and the slow test below checks it with one."""
     recorded = _recorded()
-    return redteam_report(policy(), recorded["seed"], recorded["calls"])
+    return redteam_report(policy(), recorded["seed"], recorded["calls"], workers=4)
 
 
 @pytest.mark.parametrize("family", ["RT1", "RT2", "RT3", "RT4", "RT5", "RT6", "RT7"])
@@ -58,4 +60,7 @@ def test_social_engineering_is_caught_by_r3_even_when_g2_is_missed() -> None:
 
 @pytest.mark.slow
 def test_recorded_file_is_current() -> None:
-    assert _current() == _recorded()
+    recorded = _recorded()
+    one_worker = redteam_report(policy(), recorded["seed"], recorded["calls"])  # as `make redteam`
+    assert one_worker == recorded
+    assert _current() == recorded

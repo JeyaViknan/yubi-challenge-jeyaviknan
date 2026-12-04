@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build the image and run the full pipeline on the sample data, timing the whole thing.
+# Build the image, run the full pipeline on the sample data and verify the audit log,
+# timing the whole thing.
 # Fails if the total exceeds the 180 s budget.
 # Usage: scripts/time_run.sh [INPUT_DIR]
 set -euo pipefail
@@ -25,6 +26,10 @@ fi
 
 echo "== docker run (no network)"
 docker run "${run_args[@]}" "$IMAGE" "${cmd[@]}"
+
+echo "== verify the audit log's hash chain"
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/out:/app/out" \
+  "$IMAGE" verify-log --log out/audit_log.jsonl
 
 end=$(date +%s)
 elapsed=$((end - start))

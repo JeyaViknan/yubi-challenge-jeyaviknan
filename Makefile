@@ -7,7 +7,8 @@ INPUT ?=
 LOCK_FLAGS = --python-version 3.12 --universal --generate-hashes \
              --exclude-newer 2026-10-31 --custom-compile-command "make lock"
 
-.PHONY: run run-local setup lock data test test-all lint typecheck check clean bench guard-bench redteam
+.PHONY: run run-local verify-log setup lock data test test-all lint typecheck check clean bench \
+        guard-bench redteam
 
 run:
 	scripts/time_run.sh $(INPUT)
@@ -15,6 +16,10 @@ run:
 run-local:
 	PYTHONPATH=src PYTHONHASHSEED=0 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	$(PYTHON) -m voxassure run --input $(or $(INPUT),data/sample) --out out
+
+# Checks the hash chain of the last run's audit log; names the first tampered record.
+verify-log:
+	PYTHONPATH=src $(PYTHON) -m voxassure verify-log --log out/audit_log.jsonl
 
 # Regenerates the committed sample byte-for-byte (tests/e2e/test_data_regen.py checks it).
 data:
