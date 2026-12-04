@@ -1,0 +1,12 @@
+description: Recording notice in the second agent turn is within the bound of 2.
+call:
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance."
+    - "C: Yes, tell me."
+    - "A: This call is being recorded. Am I speaking with Ravi Kumar? Please confirm your date of birth."
+    - "C: Yes, it is the fourth of March."
+    - "A: Thank you. Your EMI of ₹12,540 is overdue since 5 December."
+    - "C: I will pay next week."
+    - "A: Thank you. For any complaint you can contact our grievance officer."
+    - "C: Okay, bye."
+expect: {verdict: PASS, findings: []}

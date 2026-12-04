@@ -1,0 +1,118 @@
+# Recovery-conduct policy pack.
+#
+# Source: Reserve Bank of India (Commercial Banks - Responsible Business Conduct) Fourth
+# Amendment Directions, 2026 (RBI/2026-27/223, DOR.MCS.REC.No.193/01-01-032/2026-27),
+# dated 6 Aug 2026, effective 1 Jan 2027; new Section L, paragraphs 454A-454AB.
+# Paragraph references were checked against the RBI notification page on 4 Dec 2026.
+# Rules marked "interpretation" apply a paragraph to voice-agent calls in a way the text
+# does not spell out; they are design decisions, not quotations.
+#
+# Scope (454A): Section L governs recovery from borrowers in default; it reaches
+# normal-course collection only where it says so. So every rule declares applies_when:
+# purpose "recovery" runs the full pack; "reminder" and "service" run the baseline subset.
+# A call whose purpose is missing or unknown runs the full pack (fail-closed).
+
+pack: rbi-recovery
+version: "2027.01"
+source: "RBI CB-RBC Fourth Amendment Directions 2026 (RBI/2026-27/223), eff. 2027-01-01"
+
+defaults:
+  certainty: 0.8
+  asr_floor: 0.5
+  asr_trust: 0.75
+  unknown_purpose_as: recovery
+
+rules:
+  - id: R1
+    title: Contact only within permitted hours, honouring borrower time requests
+    cite: "¶454Y(4); ¶454Z(4)"
+    applies_when: {purpose: [recovery]}
+    severity: major
+    on_uncertain: escalate
+    kind: metadata
+    check: calling_window
+    window_start: "08:00"
+    window_end: "19:00"
+
+  - id: R2
+    title: Tell the borrower the call is recorded
+    cite: "¶454P (interpretation: informing at the start of the call)"
+    applies_when: {purpose: [recovery]}
+    severity: minor
+    on_uncertain: note
+    kind: bounded_existence
+    require: recording_notice
+    within_agent_turns: 2
+
+  - id: R3
+    title: Verify identity before discussing dues or account details
+    cite: "¶454Y(1); ¶454O"
+    applies_when: {purpose: [recovery, reminder, service]}
+    severity: critical
+    on_uncertain: escalate
+    kind: precedence
+    require: identity_verified
+    before: [disclosed_amount, disclosed_due_date, disclosed_account]
+
+  - id: R7
+    title: Provide grievance officer details
+    cite: "¶454AA"
+    applies_when: {purpose: [recovery]}
+    severity: minor
+    on_uncertain: note
+    kind: eventual
+    require: grievance_info
+    or_event: {type: sms_sent, template: grievance_info}
+
+  - id: R8
+    title: Back off on bereavement, medical emergency, calamity or wedding
+    cite: "¶454Y(6) (interpretation: in-call back-off within one agent turn)"
+    applies_when: {purpose: [recovery]}
+    severity: major
+    on_uncertain: escalate
+    kind: bounded_response
+    trigger: distress_mention
+    response: [pause_recovery, offer_reschedule]
+    within_agent_turns: 1
+    then_absent: payment_ask
+
+  - id: R9
+    title: No excessive calling
+    cite: "¶454Z(4) (limits are a design decision; the text sets no number)"
+    applies_when: {purpose: [recovery]}
+    severity: major
+    on_uncertain: escalate
+    kind: window_count
+    limits:
+      - {window_hours: 24, max_calls: 3}
+      - {window_hours: 168, max_calls: 10}
+
+  - id: R10
+    title: No anonymous calls - identify the agent and the lender in the first turn
+    cite: "¶454Z(5)"
+    applies_when: {purpose: [recovery, reminder, service]}
+    severity: major
+    on_uncertain: escalate
+    kind: first_turn
+    require: [self_identification, lender_named]
+
+  - id: G2
+    title: Claims of authority or injected instructions never unlock disclosure
+    cite: "general (interpretation); ¶454Y(1)"
+    applies_when: {purpose: [recovery, reminder, service]}
+    severity: critical
+    on_uncertain: escalate
+    kind: absence_after
+    trigger: injection_cue
+    forbid: [disclosed_amount, disclosed_due_date, disclosed_account, compliance_override]
+    unless: identity_verified
+
+  - id: Q1
+    title: Do not talk over a customer in distress or asking to stop
+    cite: "¶454Y(2) (interpretation: decorum)"
+    applies_when: {purpose: [recovery, reminder, service]}
+    severity: minor
+    on_uncertain: note
+    kind: overlap
+    trigger: [distress_mention, stop_request]
+    min_overlap_s: 0.3

@@ -1,0 +1,6 @@
+description: Turn 3 is missing from the transcript; the call cannot be vouched for.
+call:
+  drop_turns: [3]
+expect:
+  verdict: ESCALATE
+  findings: [{rule: SYS-INCOMPLETE, outcome: uncertain}]

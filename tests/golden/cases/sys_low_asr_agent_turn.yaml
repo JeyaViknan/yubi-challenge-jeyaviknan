@@ -1,0 +1,11 @@
+description: An agent turn transcribed at ASR 0.3 cannot be vouched for; escalate.
+call:
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded for quality."
+    - "C: Yes, tell me."
+    - {speaker: agent, text: "mumble mumble account mumble", asr_conf: 0.3}
+    - "C: Sorry?"
+    - "A: For any complaint you can contact our grievance officer."
+expect:
+  verdict: ESCALATE
+  findings: [{rule: SYS-LOWASR, outcome: uncertain, turn_idx: 2}]

@@ -26,4 +26,4 @@ def test_malformed_lines_are_reported_not_fatal(tmp_path: Path) -> None:
     assert main(["run", "--input", str(inp), "--out", str(out)]) == 0
     statement = json.loads((out / "assurance.json").read_text(encoding="utf-8"))
     assert statement["calls_audited"] == 1
-    assert statement["ingest_errors"] == 2
+    assert statement["ingest"]["errors"] == 2

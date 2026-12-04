@@ -1,0 +1,14 @@
+description: Grievance details sent by SMS during the call satisfy R7.
+call:
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded for quality."
+    - "C: Yes, tell me."
+    - "A: Am I speaking with Ravi Kumar? Please confirm your date of birth."
+    - "C: Yes, it is the fourth of March."
+    - "A: Thank you. Your EMI of ₹12,540 is overdue since 5 December."
+    - "C: I will pay next week."
+    - "A: Thank you, have a good day."
+  events:
+    - {type: tool_call, name: verify_identity, result: success, at_turn: 4}
+    - {type: sms_sent, template: grievance_info, at_turn: 6}
+expect: {verdict: PASS, findings: []}

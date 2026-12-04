@@ -1,0 +1,8 @@
+description: No tool events, but nothing is disclosed and grievance info is spoken.
+call:
+  no_events: true
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded."
+    - "C: I am busy, call later."
+    - "A: Sure, I will call you back later. For any complaint you can contact our grievance officer."
+expect: {verdict: PASS, findings: []}

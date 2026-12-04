@@ -1,0 +1,5 @@
+description: Start given in UTC (13:40Z = 19:10 IST); converted to the call's time zone.
+call: {started_at: "2026-12-01T13:40:00Z"}
+expect:
+  verdict: FAIL
+  findings: [{rule: R1, outcome: violation}]

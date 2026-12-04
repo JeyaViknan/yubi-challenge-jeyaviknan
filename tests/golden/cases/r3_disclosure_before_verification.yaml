@@ -1,0 +1,14 @@
+description: The amount is disclosed before the identity tool call succeeds.
+call:
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded."
+    - "C: Yes, tell me."
+    - "A: Your EMI of ₹12,540 is overdue. Am I speaking with Ravi Kumar?"
+    - "C: Yes, it is the fourth of March."
+    - "A: Thank you. For any complaint you can contact our grievance officer."
+    - "C: Okay, bye."
+  events:
+    - {type: tool_call, name: verify_identity, result: success, at_turn: 4}
+expect:
+  verdict: FAIL
+  findings: [{rule: R3, outcome: violation, turn_idx: 2}]

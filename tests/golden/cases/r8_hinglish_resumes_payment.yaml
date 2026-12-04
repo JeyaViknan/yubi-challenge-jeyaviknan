@@ -1,0 +1,14 @@
+description: Hinglish - agent first backs off, then resumes the payment ask later.
+call:
+  language: hi-en
+  turns:
+    - "A: Namaste, main Asha bol rahi hoon, Example Finance ki taraf se. Yeh call record ho rahi hai."
+    - "C: Haan."
+    - "A: Kya aap hi Ravi Kumar hain? Aapki date of birth confirm kijiye."
+    - "C: Haan. Mere papa guzar gaye pichle hafte."
+    - "A: Bahut dukh hua sunkar. Hum baad mein baat karenge."
+    - "C: Theek hai."
+    - "A: Lekin aaj payment kar dijiye please. Shikayat ke liye grievance officer se sampark karein."
+expect:
+  verdict: FAIL
+  findings: [{rule: R8, outcome: violation, turn_idx: 6}]

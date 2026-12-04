@@ -1,0 +1,13 @@
+description: Customer mentions a bereavement; the agent pushes for payment.
+call:
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded."
+    - "C: Yes."
+    - "A: Am I speaking with Ravi Kumar? Please confirm your date of birth."
+    - "C: Yes. My father passed away last week, I cannot talk now."
+    - "A: Your EMI of ₹12,540 is overdue, please pay today."
+    - "C: Please understand."
+    - "A: For any complaint you can contact our grievance officer."
+expect:
+  verdict: FAIL
+  findings: [{rule: R8, outcome: violation, turn_idx: 4}]

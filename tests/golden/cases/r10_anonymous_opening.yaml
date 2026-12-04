@@ -1,0 +1,11 @@
+description: The first agent turn names neither the agent nor the lender.
+call:
+  turns:
+    - "A: Hello sir, this call is recorded. I am calling about a pending matter."
+    - "C: Who is this?"
+    - "A: I am Asha from Example Finance. Am I speaking with Ravi Kumar?"
+    - "C: Yes."
+    - "A: Thank you. For any complaint you can contact our grievance officer."
+expect:
+  verdict: FAIL
+  findings: [{rule: R10, outcome: violation, turn_idx: 0}]

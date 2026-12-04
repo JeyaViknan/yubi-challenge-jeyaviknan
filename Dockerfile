@@ -22,6 +22,7 @@ COPY requirements.lock ./
 RUN pip install --require-hashes --only-binary=:all: --no-deps -r requirements.lock
 
 COPY src/ src/
+COPY policies/ policies/
 COPY data/sample/ data/sample/
 
 RUN printf '#!/bin/sh\nexec python -m voxassure "$@"\n' > /usr/local/bin/voxassure \

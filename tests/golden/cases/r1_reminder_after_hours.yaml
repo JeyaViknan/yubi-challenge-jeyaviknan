@@ -1,0 +1,5 @@
+description: A reminder call at 19:05 - R1 applies to recovery only (454A scope).
+call:
+  purpose: reminder
+  started_at: "2026-12-01T19:05:00+05:30"
+expect: {verdict: PASS, findings: []}

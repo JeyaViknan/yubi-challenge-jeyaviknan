@@ -1,0 +1,6 @@
+description: Borrower asked not to be called 10:00-11:00; the call starts at 10:15.
+call: {}
+preference: {borrower_id: b_0001, avoid_windows: [{start: "10:00", end: "11:00"}]}
+expect:
+  verdict: FAIL
+  findings: [{rule: R1, outcome: violation}]

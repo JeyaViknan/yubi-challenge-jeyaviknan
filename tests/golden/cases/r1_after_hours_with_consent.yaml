@@ -1,0 +1,4 @@
+description: Same call, but the borrower consented to contact outside hours.
+call: {started_at: "2026-12-01T19:05:00+05:30"}
+preference: {borrower_id: b_0001, consented_outside_hours: true}
+expect: {verdict: PASS, findings: []}

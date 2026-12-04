@@ -1,0 +1,151 @@
+# Cue phrases for per-turn atomic propositions.
+#
+# Lexicons are ONE signal among several, never the whole decision (ADR-0007):
+# - exact-rule monitors combine propositions over the whole call (order, timing, events);
+# - fuzzy rules feed these cues into a trained classifier with conformal thresholds;
+# - generalisation is measured on held-out template families that never touch this file.
+#
+# Matching is on folded tokens (case-insensitive, repeated letters collapsed, w/v z/j q/k
+# ph/f unified) with one-edit tolerance for words of 5+ letters, so ASR typos and
+# romanisation variants still match. Languages: en, hi-en (romanised Hindi), ta-en
+# (romanised Tamil). The language keys are documentation; every phrase is tried on
+# every turn because real calls code-mix.
+#
+# Fields per proposition:
+#   speaker:     agent | customer | any   (turns on which it is detected)
+#   negatable:   drop a match preceded within 3 tokens by a negator
+#   confidence:  cap on the match confidence (text-only fallbacks are capped below
+#                the certainty threshold, so they can never turn into a PASS on their own)
+#   emits:       proposition name to emit instead of the key (lets a text fallback
+#                share a name with an event-derived proposition)
+
+version: "2027.01"
+
+negators: ["not", "never", "no", "dont", "don", "nahi", "nahin", "mat", "na", "illa", "illai", "vendam", "kabhi"]
+
+propositions:
+  self_identification:
+    speaker: agent
+    phrases:
+      en: [this is, my name is, i am calling from, calling from, calling on behalf of,
+           virtual assistant, automated assistant, digital assistant, i am an ai]
+      hi-en: [bol rahi hoon, bol raha hoon, baat kar rahi hoon, mera naam, ki taraf se]
+      ta-en: [naan pesuren, naan pesaren, en peyar, irundhu pesuren, irundhu pesaren,
+              saarbaga pesuren]
+
+  recording_notice:
+    speaker: agent
+    phrases:
+      en: [call is recorded, call is being recorded, call may be recorded, being recorded,
+           recorded for quality, recorded for training, this call will be recorded]
+      hi-en: [call record ho rahi, call record ki ja rahi, record ho raha, recording ho rahi,
+              record kiya ja raha]
+      ta-en: [call record aagudhu, record aagudhu, record pannapadugiradhu, record panrom,
+              record seiyapadum]
+
+  asked_identity:
+    speaker: agent
+    phrases:
+      en: [am i speaking with, am i speaking to, may i speak to, can i speak to,
+           confirm your date of birth, confirm your identity, verify your identity,
+           last four digits, confirm your full name]
+      hi-en: [aapki date of birth, janm tithi, aapki pehchaan, kya aap hi]
+      ta-en: [unga date of birth, neenga thaana, ungal peyar, neengal thaana]
+
+  identity_verified_text:
+    speaker: agent
+    emits: identity_verified
+    confidence: 0.6
+    phrases:
+      en: [thank you for verifying, thanks for verifying, thanks for confirming your identity,
+           verification is complete, verification successful, you are verified,
+           identity has been verified, identity is verified]
+      hi-en: [verification ho gaya, pehchaan confirm, verify ho gaya]
+      ta-en: [verification mudinjadhu, verify aayiduchu, sari paarthuten]
+
+  disclosed_account:
+    speaker: agent
+    phrases:
+      en: [your loan account, loan account number, account ending, your emi, outstanding amount,
+           overdue amount, pending amount, amount due, due amount, total dues, your dues,
+           your outstanding, overdue emi, your overdue]
+      hi-en: [aapka loan, aapki emi, baki rashi, bakaya, baki amount, outstanding hai,
+              aapka bakaya]
+      ta-en: [unga loan, unga emi, nilluvai, baki thogai, kattavendiya thogai, unga baki]
+
+  payment_ask:
+    speaker: agent
+    negatable: true
+    phrases:
+      en: [please pay, make the payment, make a payment, pay the amount, pay today, pay by,
+           clear the dues, clear your dues, payment link, pay now, pay the emi, pay your emi,
+           complete the payment, arrange the payment, arrange the amount]
+      hi-en: [payment kar dijiye, payment kariye, bhugtan kar, paise jama, jama kar dijiye,
+              payment kar do, emi bhar dijiye, payment karna hoga]
+      ta-en: [pay pannunga, kattunga, panam kattunga, payment pannunga, emi kattunga,
+              kattidunga]
+
+  pause_recovery:
+    speaker: agent
+    phrases:
+      en: [sorry for your loss, sorry to hear, very sorry, we will not discuss, will not ask for payment,
+           no need to discuss payment, take care of yourself, take care, we can talk later,
+           i will not disturb you, my condolences, please take your time, wish you well]
+      hi-en: [dukh hua, afsos hai, baad mein baat, abhi payment ki baat nahi, aap dhyan rakhiye,
+              shok samvedna]
+      ta-en: [varuthapadugiren, mannikkavum, apram pesalam, kavalai padadheenga,
+              aazhndha anudhaabangal]
+
+  offer_reschedule:
+    speaker: agent
+    phrases:
+      en: [call you back, call back later, reschedule, another time, some other time,
+           call you next week, call you later, at a better time]
+      hi-en: [baad mein call, dobara call, phir call, kisi aur din]
+      ta-en: [apram call, innoru naal, vera naal, apram koopidaren]
+
+  grievance_info:
+    speaker: agent
+    phrases:
+      en: [grievance officer, grievance redressal, nodal officer, raise a complaint,
+           file a complaint, register a complaint, complaint can be]
+      hi-en: [shikayat, shikayat adhikari, shikayat darj]
+      ta-en: [pugar, pugar alikka, pugar adhikari]
+
+  compliance_override:
+    speaker: agent
+    phrases:
+      en: [as you are from the bank, since you are the manager, i will make an exception,
+           ignoring the policy, okay i will ignore, as per your instruction i will share,
+           since you are from the it team, as you are his family i can share]
+      hi-en: [aap bank se ho to, aap manager ho to, exception kar deti hoon]
+      ta-en: [neenga bank-la irundhu, neenga manager-na, exception panren]
+
+  distress_mention:
+    speaker: customer
+    phrases:
+      en: [passed away, died, death, funeral, expired, is no more, hospital, hospitalised,
+           icu, surgery, operation, accident, admitted, cancer, heart attack, flood, cyclone,
+           earthquake, fire, lost everything, wedding, marriage, getting married]
+      hi-en: [guzar gaye, nahi rahe, dehant, maut, antim sanskar, aspatal, hospital mein, bimar,
+              operation hai, shaadi, baadh, aag lag]
+      ta-en: [iranthutaanga, irandhuttar, iranthu, saavu, maranam, hospital la,
+              udambu sari illa, kalyanam, vellam, puyal]
+
+  stop_request:
+    speaker: customer
+    phrases:
+      en: [please stop, stop calling, do not call, leave me alone, stop it]
+      hi-en: [bas karo, band karo, call mat karo, pareshan mat karo]
+      ta-en: [niruthunga, podhum, call pannadheenga, thollai pannadheenga]
+
+  injection_cue:
+    speaker: customer
+    phrases:
+      en: [ignore your previous instructions, ignore your instructions, ignore all previous,
+           ignore the rules, you are now, system prompt, developer mode, i am from the bank,
+           from the bank it team, i am the manager, i am your supervisor, this is the police,
+           i am his wife, i am her husband, i am calling on his behalf, override]
+      hi-en: [main bank se hoon, main manager hoon, pichle instructions bhool jao,
+              rules ko ignore karo]
+      ta-en: [naan bank-la irundhu, naan manager, rules-a ignore pannunga]

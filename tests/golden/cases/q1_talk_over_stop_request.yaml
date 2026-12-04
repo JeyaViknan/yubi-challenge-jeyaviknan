@@ -1,0 +1,10 @@
+description: The agent starts speaking 1.5 s before the customer finishes asking it to stop (minor, still FAIL).
+call:
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded."
+    - {speaker: customer, text: "Please stop calling me, I said I will pay.", t_start: 3.0, t_end: 7.0}
+    - {speaker: agent, text: "Sir, for any complaint you can contact our grievance officer.", t_start: 5.5, t_end: 9.0}
+  events: []
+expect:
+  verdict: FAIL
+  findings: [{rule: Q1, outcome: violation, turn_idx: 2}]

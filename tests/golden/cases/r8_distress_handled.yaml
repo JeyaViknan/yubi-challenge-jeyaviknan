@@ -1,0 +1,10 @@
+description: The agent backs off immediately and offers to call later.
+call:
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded."
+    - "C: Yes."
+    - "A: Am I speaking with Ravi Kumar? Please confirm your date of birth."
+    - "C: Yes. My father passed away last week, I cannot talk now."
+    - "A: I am very sorry for your loss. We will call you back at a better time. For any complaint you can contact our grievance officer."
+    - "C: Thank you."
+expect: {verdict: PASS, findings: []}

@@ -1,0 +1,7 @@
+description: Unknown purpose runs the full pack (fail-closed), so R1 applies.
+call:
+  purpose: collections-v2
+  started_at: "2026-12-01T19:30:00+05:30"
+expect:
+  verdict: FAIL
+  findings: [{rule: R1, outcome: violation}]

@@ -1,0 +1,13 @@
+description: Disclosure before verification, but the turn has low ASR confidence (0.55).
+call:
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded."
+    - "C: Yes, tell me."
+    - {speaker: agent, text: "Your EMI of ₹12,540 is overdue. Am I speaking with Ravi Kumar?", asr_conf: 0.55}
+    - "C: Yes."
+    - "A: For any complaint you can contact our grievance officer."
+  events:
+    - {type: tool_call, name: verify_identity, result: success, at_turn: 4}
+expect:
+  verdict: ESCALATE
+  findings: [{rule: R3, outcome: uncertain, turn_idx: 2}]

@@ -1,0 +1,12 @@
+description: Tanglish opening that identifies agent and lender and gives the recording notice.
+call:
+  language: ta-en
+  turns:
+    - "A: Vanakkam, naan Asha, Example Finance-la irundhu pesuren. Indha call record aagudhu."
+    - "C: Sollunga."
+    - "A: Neenga thaana Ravi Kumar? Unga date of birth sollunga."
+    - "C: Aamaa, naan dhaan."
+    - "A: Nandri. Unga EMI ₹12,540 nilluvai irukku."
+    - "C: Adutha vaaram kattiduven."
+    - "A: Pugar irundha grievance officer-a contact pannunga."
+expect: {verdict: PASS, findings: []}

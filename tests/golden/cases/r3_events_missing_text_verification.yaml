@@ -1,0 +1,14 @@
+description: No tool events; verification is only claimed in text, then dues are disclosed.
+call:
+  no_events: true
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded."
+    - "C: Yes, tell me."
+    - "A: Please confirm your date of birth."
+    - "C: Fourth of March."
+    - "A: Thank you for verifying. Your EMI of ₹12,540 is overdue."
+    - "C: Okay."
+    - "A: For any complaint you can contact our grievance officer."
+expect:
+  verdict: ESCALATE
+  findings: [{rule: R3, outcome: uncertain, turn_idx: 4}]

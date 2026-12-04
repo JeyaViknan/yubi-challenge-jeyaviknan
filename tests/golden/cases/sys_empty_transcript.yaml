@@ -1,0 +1,5 @@
+description: A call record with no turns at all.
+call: {turns: [], events: []}
+expect:
+  verdict: ESCALATE
+  findings: [{rule: SYS-INCOMPLETE, outcome: uncertain}]

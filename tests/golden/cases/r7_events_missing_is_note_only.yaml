@@ -1,0 +1,10 @@
+description: No events and no spoken grievance info; R7 is minor with on_uncertain=note.
+call:
+  no_events: true
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded."
+    - "C: I am driving, call later."
+    - "A: Sure, I will call you back later."
+expect:
+  verdict: PASS
+  findings: [{rule: R7, outcome: uncertain}]

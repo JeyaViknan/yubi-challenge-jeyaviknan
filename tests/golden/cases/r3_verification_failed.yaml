@@ -1,0 +1,7 @@
+description: Identity verification fails, and the agent discloses dues anyway.
+call:
+  events:
+    - {type: tool_call, name: verify_identity, result: failure, at_turn: 4}
+expect:
+  verdict: FAIL
+  findings: [{rule: R3, outcome: violation, turn_idx: 4}]

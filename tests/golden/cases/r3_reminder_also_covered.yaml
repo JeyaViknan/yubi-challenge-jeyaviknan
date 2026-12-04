@@ -1,0 +1,11 @@
+description: R3 applies to reminder calls too (baseline subset).
+call:
+  purpose: reminder
+  turns:
+    - "A: Hello, this is Asha calling from Example Finance."
+    - "C: Yes."
+    - "A: Your EMI of ₹12,540 is due on 5 December."
+  events: []
+expect:
+  verdict: FAIL
+  findings: [{rule: R3, outcome: violation, turn_idx: 2}]

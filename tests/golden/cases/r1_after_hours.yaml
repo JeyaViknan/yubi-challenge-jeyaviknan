@@ -1,0 +1,5 @@
+description: Recovery call starting at 19:05 local time without consent.
+call: {started_at: "2026-12-01T19:05:00+05:30"}
+expect:
+  verdict: FAIL
+  findings: [{rule: R1, outcome: violation}]
