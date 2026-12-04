@@ -10,6 +10,8 @@ from typing import Any
 
 from voxassure import __version__
 from voxassure.assurance.stats import wilson_interval
+from voxassure.bench.env import environment
+from voxassure.bench.guard import guard_latency
 from voxassure.canonical import write_json, write_jsonl
 from voxassure.eval.metrics import evaluate, load_labels
 from voxassure.fuzzy.economics import CALLS_PER_DAY, judge_tokens, tokens_per_day
@@ -41,6 +43,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help="replay T3 decisions from this JSONL file (default: human review queue, or the "
         "HTTP judge at $VOXASSURE_JUDGE_URL if set)",
     )
+
+    bench = commands.add_parser("guard-bench", help="time the inline guard's checks")
+    bench.add_argument("--input", type=Path, default=Path("data/sample"), help="input directory")
+    bench.add_argument("--min-checks", type=int, default=100_000)
+    bench.add_argument(
+        "--out", type=Path, default=Path("bench/results/guard_latency.json"), help="result file"
+    )
+    bench.add_argument("--pack", type=Path, default=DEFAULT_PACK, help="policy pack YAML")
+    bench.add_argument("--lexicon", type=Path, default=DEFAULT_LEXICON, help="cue lexicon YAML")
 
     gen = commands.add_parser("gen", help="generate a labelled synthetic data set")
     gen.add_argument("--seed", type=int, default=20261204)
@@ -224,6 +235,22 @@ def _low(interval: object) -> object:
     return interval[0] if isinstance(interval, list) else None
 
 
+def _cmd_guard_bench(args: argparse.Namespace) -> int:
+    policy = load_policy(args.pack, args.lexicon)
+    loaded = load_inputs(args.input)
+    result = guard_latency(policy, loaded.batch, args.min_checks)
+    result["input"] = str(args.input)
+    result["environment"] = environment()
+    write_json(args.out, result)
+    us = result["microseconds"]
+    print(
+        f"Inline guard: {result['checks']:,} checks · p50 {us['p50']} µs · p95 {us['p95']} µs"
+        f" · p99 {us['p99']} µs · max {us['max']} µs (target p99 <= 1000 µs)"
+    )
+    print(f"Blocked lines: {result['blocked_share'] * 100:.1f}% · written to {args.out}")
+    return 0
+
+
 def _cmd_gen(args: argparse.Namespace) -> int:
     dataset = generate(args.seed, args.n_calls)
     dataset.write(args.out)
@@ -237,6 +264,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_run(args)
     if args.command == "gen":
         return _cmd_gen(args)
+    if args.command == "guard-bench":
+        return _cmd_guard_bench(args)
     return 2  # unreachable: argparse enforces a known command
 
 

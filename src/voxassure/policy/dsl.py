@@ -36,6 +36,8 @@ class RuleBase(_Strict):
     applies_when: AppliesWhen
     # What to do when the evidence is uncertain: escalate (fail-closed) or note it only.
     on_uncertain: Literal["escalate", "note"] = "escalate"
+    # What the inline guard tells the voice agent to say instead when it blocks a line.
+    guard_hint: str = ""
 
     def propositions(self) -> frozenset[str]:
         """Names of the propositions this rule reads (used to detect degraded inputs)."""

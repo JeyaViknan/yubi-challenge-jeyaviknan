@@ -16,6 +16,7 @@ the redacted text that is the only text ever written to an output.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from voxassure.normalize.numbers import digit_groups
@@ -98,8 +99,15 @@ def _pieces(turn: Turn) -> list[list[tuple[str, tuple[int, int]]]]:
 def detect_pii(call: Call, allowed: frozenset[str] = frozenset()) -> list[PiiHit]:
     """Every PII occurrence in the call. `allowed` lists values that are not personal data
     in this context (for example the lender's published grievance phone and email)."""
+    return detect_pii_in_turns(call.turns, allowed)
+
+
+def detect_pii_in_turns(
+    call_turns: Sequence[Turn], allowed: frozenset[str] = frozenset()
+) -> list[PiiHit]:
+    """`detect_pii` over some turns of a call (the inline guard passes the latest run)."""
     hits: list[PiiHit] = []
-    turns = sorted(call.turns, key=lambda t: t.idx)
+    turns = sorted(call_turns, key=lambda t: t.idx)
     for turn in turns:
         for match in _PAN_RE.finditer(turn.text):
             hits.append(PiiHit(turn.idx, "pan", match.span()))
@@ -149,6 +157,14 @@ def detect_pii(call: Call, allowed: frozenset[str] = frozenset()) -> list[PiiHit
                 for turn_idx, _, span in group[i : j + 1]:
                     hits.append(PiiHit(turn_idx, kind, span))
     return sorted(set(hits), key=lambda h: (h.turn_idx, h.span, h.kind))
+
+
+def redact_turn(turn: Turn, hits: Sequence[PiiHit]) -> Turn:
+    """A copy of one turn with its PII spans masked (length-preserving)."""
+    spans = [hit.span for hit in hits if hit.turn_idx == turn.idx]
+    if not spans:
+        return turn
+    return turn.model_copy(update={"text": _mask(turn.text, spans)})
 
 
 def redact_call(call: Call, hits: list[PiiHit]) -> Call:

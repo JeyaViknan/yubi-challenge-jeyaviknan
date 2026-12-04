@@ -29,7 +29,7 @@ class BatchResult:
     ingest: IngestResult
 
 
-def _account_for(call: Call, accounts: dict[str, Account]) -> Account | None:
+def account_for(call: Call, accounts: dict[str, Account]) -> Account | None:
     if call.account_ref is not None and call.account_ref in accounts:
         return accounts[call.account_ref]
     if call.borrower_id is not None:
@@ -39,7 +39,7 @@ def _account_for(call: Call, accounts: dict[str, Account]) -> Account | None:
     return None
 
 
-def _public_contacts(account: Account | None) -> frozenset[str]:
+def public_contacts(account: Account | None) -> frozenset[str]:
     """Business contact details that are not personal data (the grievance officer's)."""
     if account is None or account.grievance_officer is None:
         return frozenset()
@@ -49,8 +49,8 @@ def _public_contacts(account: Account | None) -> frozenset[str]:
 
 def _context(call: Call, inputs: BatchInputs, policy: CompiledPolicy) -> CallContext:
     """Detect PII on the raw call, redact it, and build the context monitors will see."""
-    account = _account_for(call, inputs.accounts)
-    hits = detect_pii(call, _public_contacts(account))
+    account = account_for(call, inputs.accounts)
+    hits = detect_pii(call, public_contacts(account))
     return CallContext(
         call=redact_call(call, hits),
         account=account,

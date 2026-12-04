@@ -7,7 +7,7 @@ INPUT ?=
 LOCK_FLAGS = --python-version 3.12 --universal --generate-hashes \
              --exclude-newer 2026-10-31 --custom-compile-command "make lock"
 
-.PHONY: run run-local setup lock data test test-all lint typecheck check clean
+.PHONY: run run-local setup lock data test test-all lint typecheck check clean bench guard-bench
 
 run:
 	scripts/time_run.sh $(INPUT)
@@ -34,6 +34,13 @@ test:
 
 test-all:
 	$(PYTHON) -m pytest -q -m "slow or not slow" --cov --cov-report=term
+
+# Benchmarks write bench/results/*.json with the environment they ran in.
+bench: guard-bench
+
+guard-bench:
+	PYTHONPATH=src PYTHONHASHSEED=0 $(PYTHON) -m voxassure guard-bench --input data/sample \
+	--min-checks 100000 --out bench/results/guard_latency.json
 
 lint:
 	$(PYTHON) -m ruff check src tests scripts
