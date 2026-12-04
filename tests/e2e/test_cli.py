@@ -6,8 +6,10 @@ import pytest
 from voxassure.cli import main
 
 
-def test_run_writes_statement_on_sample(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["run", "--input", "data/sample", "--out", str(tmp_path)]) == 0
+def test_run_writes_statement_on_sample(
+    small_sample: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", "--input", str(small_sample), "--out", str(tmp_path)]) == 0
     printed = capsys.readouterr().out
     assert "ASSURANCE STATEMENT" in printed
     statement = json.loads((tmp_path / "assurance.json").read_text(encoding="utf-8"))

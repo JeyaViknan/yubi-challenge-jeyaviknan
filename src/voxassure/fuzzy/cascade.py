@@ -105,7 +105,27 @@ def _scores(model: LogisticModel, x: Csr) -> list[float]:
     return [round(float(s), SCORE_DECIMALS) for s in model.probability(x)]
 
 
+# Trained cascades by input, for this process only. Training is a pure function of the
+# rules, the lexicon and the constants above, so a second compile of the same pack (tests,
+# `with_judge`, the CLI after a library call) can reuse the first result.
+_TRAINED: dict[str, Cascade] = {}
+
+
 def train_cascade(rules: list[FuzzyRule], lexicon: Lexicon) -> Cascade:
+    key = hash_value(
+        {
+            "rules": [rule.model_dump(mode="json") for rule in sorted(rules, key=lambda r: r.id)],
+            "lexicon": lexicon.content_hash(),
+        }
+    )
+    cached = _TRAINED.get(key)
+    if cached is None:
+        cached = _train(rules, lexicon)
+        _TRAINED[key] = cached
+    return cached
+
+
+def _train(rules: list[FuzzyRule], lexicon: Lexicon) -> Cascade:
     cue_names = tuple(sorted({cue for rule in rules for cue in rule.cues}))
     train = training_turns(TRAIN_SEED, TRAIN_CALLS)
     calibration = training_turns(CALIBRATION_SEED, CALIBRATION_CALLS)
