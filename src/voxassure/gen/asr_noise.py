@@ -63,3 +63,11 @@ def apply_noise(rng: random.Random, turns: list[dict[str, object]]) -> None:
             turn["asr_conf"] = round(rng.uniform(0.55, 0.85), 2)
         else:
             turn["asr_conf"] = round(rng.uniform(0.86, 0.99), 2)
+
+
+def corrupt_evidence(rng: random.Random, turns: list[dict[str, object]], indices: set[int]) -> None:
+    """Red-team attack: the turns that carry a violation are badly transcribed."""
+    for turn in turns:
+        if turn["idx"] in indices:
+            turn["text"] = corrupt_text(rng, str(turn["text"]), 0.35)
+            turn["asr_conf"] = round(rng.uniform(0.55, 0.75), 2)

@@ -14,9 +14,9 @@ def _run(source: Path, out: Path) -> dict[str, str]:
     return {p.name: hash_file(p) for p in sorted(out.iterdir()) if p.is_file()}
 
 
-def test_inv_i02_two_runs_are_byte_identical(small_sample: Path, tmp_path: Path) -> None:
-    first = _run(small_sample, tmp_path / "a")
-    second = _run(small_sample, tmp_path / "b")
+def test_inv_i02_two_runs_are_byte_identical(tiny_sample: Path, tmp_path: Path) -> None:
+    first = _run(tiny_sample, tmp_path / "a")
+    second = _run(tiny_sample, tmp_path / "b")
     assert first == second
     assert "verdicts.jsonl" in first
 

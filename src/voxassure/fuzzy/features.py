@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import pairwise
 
 from voxassure.fuzzy.sparse import Csr
@@ -34,6 +35,9 @@ CLAUSE_BREAKS = frozenset(
                  "agar", "to", "toh", "warna", "lekin", "ki", "kyunki", "illana", "aana")
 )  # fmt: skip
 _PUNCTUATION = frozenset(".,;:!?")
+# Generated and real calls repeat the same lines many times; feature names are a pure
+# function of the text, so they are computed once per distinct text.
+TERM_CACHE_SIZE = 1 << 16
 
 
 def _clauses(text: str) -> list[list[str]]:
@@ -49,7 +53,8 @@ def _clauses(text: str) -> list[list[str]]:
     return [clause for clause in clauses if clause]
 
 
-def terms(text: str) -> list[str]:
+@lru_cache(maxsize=TERM_CACHE_SIZE)
+def terms(text: str) -> tuple[str, ...]:
     """Feature names of one turn.
 
     A clause that contains a negator is negation-marked: its words and word pairs get an
@@ -71,15 +76,16 @@ def terms(text: str) -> list[str]:
             padded = f"<{word}>"
             for n in CHAR_NGRAMS:
                 found += [f"c:{padded[i : i + n]}" for i in range(len(padded) - n + 1)]
-    return found
+    return tuple(found)
 
 
-def context_terms(context: str) -> list[str]:
+@lru_cache(maxsize=TERM_CACHE_SIZE)
+def context_terms(context: str) -> tuple[str, ...]:
     """Feature names of the previous customer turn: its folded words only."""
-    return [f"p:{token.folded}" for token in tokenize(context)]
+    return tuple(f"p:{token.folded}" for token in tokenize(context))
 
 
-def all_terms(text: str, context: str) -> list[str]:
+def all_terms(text: str, context: str) -> tuple[str, ...]:
     return terms(text) + context_terms(context)
 
 
@@ -124,8 +130,13 @@ class Vectorizer:
         return row
 
     def transform(self, texts: list[str], contexts: list[str], cues: list[dict[str, float]]) -> Csr:
-        rows = [
-            self.row(text, context, cue)
-            for text, context, cue in zip(texts, contexts, cues, strict=True)
-        ]
+        """One row per turn. Repeated (text, context, cues) give the same row, so each
+        distinct one is computed once (rows are only read afterwards)."""
+        rows: list[dict[int, float]] = []
+        done: dict[tuple[str, str, tuple[tuple[str, float], ...]], dict[int, float]] = {}
+        for text, context, cue in zip(texts, contexts, cues, strict=True):
+            key = (text, context, tuple(sorted(cue.items())))
+            if key not in done:
+                done[key] = self.row(text, context, cue)
+            rows.append(done[key])
         return Csr.from_rows(rows, self.n_features)

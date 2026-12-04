@@ -11,15 +11,25 @@ settings.register_profile("default", derandomize=True, deadline=None, max_exampl
 settings.load_profile("default")
 
 SMALL_SAMPLE_CALLS = 400
+TINY_SAMPLE_CALLS = 150
 
 
 @pytest.fixture(scope="session")
 def small_sample(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The first calls of data/sample with their accounts, preferences and labels, so
     end-to-end tests stay fast. The full sample runs in `make run` and the slow tests."""
+    return _first_calls(tmp_path_factory.mktemp("small_sample"), SMALL_SAMPLE_CALLS)
+
+
+@pytest.fixture(scope="session")
+def tiny_sample(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Fewer calls still, for tests that run the whole CLI several times."""
+    return _first_calls(tmp_path_factory.mktemp("tiny_sample"), TINY_SAMPLE_CALLS)
+
+
+def _first_calls(target: Path, n_calls: int) -> Path:
     source = ROOT / "data" / "sample"
-    target = tmp_path_factory.mktemp("small_sample")
-    lines = (source / "calls.jsonl").read_text(encoding="utf-8").splitlines()[:SMALL_SAMPLE_CALLS]
+    lines = (source / "calls.jsonl").read_text(encoding="utf-8").splitlines()[:n_calls]
     calls = [json.loads(line) for line in lines]
     ids = {call["call_id"] for call in calls}
     (target / "calls.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")

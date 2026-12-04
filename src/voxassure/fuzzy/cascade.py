@@ -87,7 +87,11 @@ def cue_scores(lexicon: Lexicon, text: str, names: tuple[str, ...]) -> dict[str,
 def _matrix(vectorizer: Vectorizer, lexicon: Lexicon, turns: list[TrainingTurn]) -> Csr:
     texts = [turn.text for turn in turns]
     contexts = [turn.context for turn in turns]
-    cues = [cue_scores(lexicon, text, vectorizer.cue_names) for text in texts]
+    by_text: dict[str, dict[str, float]] = {}
+    for text in texts:
+        if text not in by_text:
+            by_text[text] = cue_scores(lexicon, text, vectorizer.cue_names)
+    cues = [by_text[text] for text in texts]
     return vectorizer.transform(texts, contexts, cues)
 
 

@@ -11,12 +11,16 @@ Two operating points are reported for every rule:
 Only calls on which R was evaluated (R appears in `rules_evaluated`) are scored for R, so
 rules that do not apply to a call purpose are not counted as misses. Labelled rules that
 the pack does not implement are listed under `unevaluated_rules`.
+
+`by_family` gives the same counts per template family. Its `evasion_rate` is the share of
+planted (call, rule) violations that got no finding at all, neither FAIL nor ESCALATE:
+the violations that would pass silently.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -81,12 +85,54 @@ class Scored:
     locatable: int = 0  # true positives with a labelled turn
 
 
+@dataclass
+class FamilyTally:
+    """Planted violations of one template family, and how many the auditor caught."""
+
+    split: str
+    calls: int = 0
+    violating_calls: int = 0
+    violating_calls_passed: int = 0  # calls with a planted violation that got PASS
+    rules: dict[str, list[int]] = field(default_factory=dict)  # rule -> [planted, fail, caught]
+
+    def add(self, rule: str, violated: bool, found: bool) -> None:
+        counts = self.rules.setdefault(rule, [0, 0, 0])
+        counts[0] += 1
+        counts[1] += int(violated)
+        counts[2] += int(found)
+
+    def summary(self, only: set[str] | None = None) -> dict[str, Any]:
+        """Counts over every planted rule, or over the rules in `only`."""
+        rules = {r: c for r, c in sorted(self.rules.items()) if only is None or r in only}
+        planted = sum(c[0] for c in rules.values())
+        caught_fail = sum(c[1] for c in rules.values())
+        caught = sum(c[2] for c in rules.values())
+        evaded = planted - caught
+        return {
+            "split": self.split,
+            "calls": self.calls,
+            "violating_calls": self.violating_calls,
+            "violating_calls_passed": self.violating_calls_passed,
+            "planted": planted,
+            "caught_fail": caught_fail,
+            "caught": caught,
+            "evaded": evaded,
+            "evasion_rate": _round(evaded / planted) if planted else None,
+            "evasion_ci95": _interval(evaded, planted),
+            "rules": {
+                rule: {"planted": c[0], "caught_fail": c[1], "caught": c[2]}
+                for rule, c in rules.items()
+            },
+        }
+
+
 def evaluate(verdicts: list[Verdict], labels: list[Label]) -> dict[str, Any]:
     by_call = {label.call_id: label for label in labels}
     evaluated_rules = sorted({rule for verdict in verdicts for rule in verdict.rules_evaluated})
     labelled_rules = sorted({v.rule for label in labels for v in label.violations})
     scores: dict[tuple[str, str], Scored] = {}
     verdict_matrix: dict[str, Counter[str]] = {}
+    families: dict[str, FamilyTally] = {}
     unlabelled = 0
     for verdict in verdicts:
         label = by_call.get(verdict.call_id)
@@ -100,9 +146,16 @@ def evaluate(verdicts: list[Verdict], labels: list[Label]) -> dict[str, Any]:
                 truth_turns.setdefault(violation.rule, set()).add(violation.turn_idx)
         kind = "violating" if truth_rules else "clean"
         verdict_matrix.setdefault(f"{label.split}/{kind}", Counter())[verdict.verdict.value] += 1
+        family = families.setdefault(label.family, FamilyTally(label.split))
+        family.calls += 1
+        if truth_rules:
+            family.violating_calls += 1
+            family.violating_calls_passed += int(verdict.verdict.value == "PASS")
         for rule in verdict.rules_evaluated:
             findings = [f for f in verdict.findings if f.rule == rule]
             violated = any(f.outcome is Outcome.VIOLATION for f in findings)
+            if rule in truth_rules:
+                family.add(rule, violated, bool(findings))
             for split in (label.split, "all"):
                 scored = scores.setdefault((rule, split), Scored(Tally(), Tally()))
                 scored.fail.add(rule in truth_rules, violated)
@@ -130,6 +183,7 @@ def evaluate(verdicts: list[Verdict], labels: list[Label]) -> dict[str, Any]:
         "verdicts_by_truth": {
             key: dict(sorted(c.items())) for key, c in sorted(verdict_matrix.items())
         },
+        "by_family": {name: tally.summary() for name, tally in sorted(families.items())},
     }
 
 

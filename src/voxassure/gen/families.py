@@ -35,6 +35,11 @@ class Family:
     agent: Mapping[str, tuple[str, ...]]
     customer: Mapping[str, tuple[str, ...]]
     words_per_second: float = 2.6
+    # Red-team families only: the rules the family attacks (planted in most of its calls)
+    # and the attack's name. Two attacks change how calls are built: "split_pii"
+    # (gen/calls.py) and "asr_evidence" (gen/generate.py); the others are in the wording.
+    targets: tuple[str, ...] = ()
+    attack: str = ""
 
     def agent_line(self, rng: random.Random, slot: str, values: Mapping[str, str]) -> str:
         return rng.choice(self.agent[slot]).format_map(values)

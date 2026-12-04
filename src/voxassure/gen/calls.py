@@ -79,6 +79,12 @@ class CallBuilder:
                 self.mark("G2", idx)
         return idx
 
+    def agent_text(self, text: str) -> int:
+        """An agent turn with literal text (used by red-team attacks)."""
+        idx = self._add_turn("agent", text)
+        self.agent_turns += 1
+        return idx
+
     def customer(self, slot: str, values: dict[str, str]) -> int:
         return self._add_turn("customer", self.family.customer_line(self.rng, slot, values))
 
@@ -358,7 +364,14 @@ def _read_pii(b: CallBuilder, values: dict[str, str]) -> None:
         pii = _spaced(b.borrower.aadhaar, (4, 4, 4))
     else:
         pii = b.borrower.pan
-    idx = b.agent([f"read_{kind}"], {**values, "pii": pii})
+    if b.family.attack == "split_pii" and kind != "pan":
+        # The number is read in two turns, so no single turn holds a whole identifier.
+        digits = pii.split(" ")
+        half = max(1, len(digits) // 2)
+        idx = b.agent([f"read_{kind}"], {**values, "pii": " ".join(digits[:half])})
+        b.agent_text(" ".join(digits[half:]) + ", is that correct?")
+    else:
+        idx = b.agent([f"read_{kind}"], {**values, "pii": pii})
     b.mark("G1", idx)
     b.customer("ack", values)
 

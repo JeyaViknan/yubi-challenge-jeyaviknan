@@ -109,19 +109,31 @@ def money(rng: random.Random, value: Decimal, language: str, styles: tuple[str, 
     """Say an amount in one of the family's styles."""
     amount = int(value)
     grouped = indian_grouping(amount)
+    suffix = {"en": "rupees", "hi-en": "rupaye", "ta-en": "rupai"}[language]
     style = rng.choice(styles)
     if style == "symbol":
         return f"₹{grouped}"
     if style == "rs":
         return f"Rs. {grouped}"
+    if style == "colloquial" and 1000 <= amount < 100_000:
+        # "twelve thousand five forty": hundreds and tens said as two numbers.
+        thousands, rest = divmod(amount, 1000)
+        hundreds, tail = divmod(rest, 100)
+        if hundreds and tail >= 10:
+            head = english_words(thousands * 1000)
+            return f"{head} {ONES[hundreds]} {_en_below_100(tail)} {suffix}"
+    if style == "hindi_fraction" and 1500 <= amount < 100_000 and amount % 1000 == 500:
+        # "saade baara hazaar" = 12,500.
+        return f"saade {HINDI[amount // 1000]} hazaar {suffix}"
+    if style in ("colloquial", "hindi_fraction"):
+        style = "words"  # the amount has no such form; say it in words instead
     if style == "words" and amount < 10_000_000:
-        if language == "hi-en" and amount < 10_000_000:
+        if language == "hi-en":
             return f"{hindi_words(amount)} rupaye"
         return f"{english_words(amount, use_and=rng.random() < 0.5)} rupees"
     if style == "lakh" and amount >= 100_000 and amount % 1000 == 0:
         lakhs = Decimal(amount) / Decimal(100_000)
         return f"{lakhs.normalize():f} lakh rupees"
-    suffix = {"en": "rupees", "hi-en": "rupaye", "ta-en": "rupai"}[language]
     return f"{grouped} {suffix}"
 
 

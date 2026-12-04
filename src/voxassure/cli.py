@@ -16,7 +16,6 @@ from voxassure.canonical import write_json, write_jsonl
 from voxassure.eval.metrics import evaluate, load_labels
 from voxassure.fuzzy.economics import CALLS_PER_DAY, judge_tokens, tokens_per_day
 from voxassure.fuzzy.judges import Judge, RecordedJudge, judge_from_environment
-from voxassure.gen.generate import generate
 from voxassure.inputs import load_inputs
 from voxassure.pipeline import run_batch
 from voxassure.policy.compiler import CompiledPolicy, load_policy
@@ -24,6 +23,8 @@ from voxassure.schema import Outcome, Severity
 
 DEFAULT_PACK = Path("policies/rbi_recovery_2027.yaml")
 DEFAULT_LEXICON = Path("policies/lexicon.yaml")
+SPLIT_ORDER = ("dev", "heldout", "redteam", "canary")
+SPLIT_NAMES = {"dev": "dev", "heldout": "held-out", "redteam": "red-team", "canary": "canary"}
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -56,7 +57,22 @@ def _build_parser() -> argparse.ArgumentParser:
     gen = commands.add_parser("gen", help="generate a labelled synthetic data set")
     gen.add_argument("--seed", type=int, default=20261204)
     gen.add_argument("--n-calls", type=int, default=3000)
+    gen.add_argument(
+        "--families",
+        choices=("dev", "heldout", "redteam", "sample"),
+        default="sample",
+        help="template families: dev A-F, held-out G-J, red-team RT1-RT7, or the sample mix",
+    )
     gen.add_argument("--out", type=Path, default=Path("data/sample"))
+
+    redteam = commands.add_parser("redteam", help="audit the red-team families, count evasions")
+    redteam.add_argument("--seed", type=int, default=None, help="default: the recorded seed")
+    redteam.add_argument("--n-calls", type=int, default=None, help="default: 1400")
+    redteam.add_argument(
+        "--out", type=Path, default=Path("bench/results/redteam.json"), help="result file"
+    )
+    redteam.add_argument("--pack", type=Path, default=DEFAULT_PACK, help="policy pack YAML")
+    redteam.add_argument("--lexicon", type=Path, default=DEFAULT_LEXICON, help="cue lexicon YAML")
     return parser
 
 
@@ -165,11 +181,11 @@ def _fuzzy_summary(policy: CompiledPolicy) -> dict[str, Any]:
     return {"judge": policy.judge.name, "cascade": fingerprint, "rules": rules}
 
 
-def _pooled(metrics: dict[str, Any], rules: list[str]) -> dict[str, Any]:
+def _pooled(metrics: dict[str, Any], rules: list[str], split: str = "all") -> dict[str, Any]:
     """Caught (FAIL+ESCALATE) recall and FAIL precision pooled over `rules`."""
     tp = fn = fail_tp = fail_fp = 0
     for rule in rules:
-        scores = metrics["rules"].get(rule, {}).get("all")
+        scores = metrics["rules"].get(rule, {}).get(split)
         if scores is None:
             continue
         tp += scores["fail_or_escalate"]["tp"]
@@ -191,7 +207,18 @@ def _recall_summary(metrics: dict[str, Any], policy: CompiledPolicy) -> dict[str
     fuzzy = sorted(rule.id for rule in policy.fuzzy_rules)
     exact = sorted(compiled.spec.id for compiled in policy.rules if compiled.spec.id not in fuzzy)
     alphas = sorted({rule.alpha for rule in policy.fuzzy_rules})
-    return {"exact": _pooled(metrics, exact), "fuzzy": _pooled(metrics, fuzzy), "alpha": alphas}
+    splits = sorted({split for scores in metrics["rules"].values() for split in scores} - {"all"})
+    by_split = {
+        split: {"exact": _pooled(metrics, exact, split), "fuzzy": _pooled(metrics, fuzzy, split)}
+        for split in SPLIT_ORDER
+        if split in splits
+    }
+    return {
+        "exact": _pooled(metrics, exact),
+        "fuzzy": _pooled(metrics, fuzzy),
+        "alpha": alphas,
+        "by_split": by_split,
+    }
 
 
 def _print_recall_summary(summary: dict[str, Any]) -> None:
@@ -207,6 +234,12 @@ def _print_recall_summary(summary: dict[str, Any]) -> None:
         f"{_pct(fuzzy['recall_caught_wilson95_low']).strip()} (95% Wilson lower bound)"
         f" · precision {_pct(fuzzy['precision_fail']).strip()} · alpha target {alpha}"
     )
+    parts = []
+    for split, pooled in summary["by_split"].items():
+        exact_recall = _pct(pooled["exact"]["recall_caught"]).strip()
+        fuzzy_recall = _pct(pooled["fuzzy"]["recall_caught"]).strip()
+        parts.append(f"{SPLIT_NAMES.get(split, split)} {exact_recall} / {fuzzy_recall}")
+    print("Caught by split:    (exact / fuzzy) " + " · ".join(parts))
 
 
 def _print_metrics(metrics: dict[str, Any]) -> None:
@@ -252,9 +285,34 @@ def _cmd_guard_bench(args: argparse.Namespace) -> int:
 
 
 def _cmd_gen(args: argparse.Namespace) -> int:
-    dataset = generate(args.seed, args.n_calls)
+    # Imported here, not at the top: the auditor must never load the held-out or red-team
+    # families (invariant I11), and `voxassure run` shares this module.
+    from voxassure.gen.sample import generate_set
+
+    dataset = generate_set(args.families, args.seed, args.n_calls)
     dataset.write(args.out)
     print(f"wrote {len(dataset.calls)} calls, {len(dataset.accounts)} accounts to {args.out}")
+    return 0
+
+
+def _cmd_redteam(args: argparse.Namespace) -> int:
+    from voxassure.eval.redteam import REDTEAM_CALLS, REDTEAM_SEED, redteam_report  # (I11)
+
+    seed = REDTEAM_SEED if args.seed is None else args.seed
+    n_calls = REDTEAM_CALLS if args.n_calls is None else args.n_calls
+    report = redteam_report(load_policy(args.pack, args.lexicon), seed, n_calls)
+    write_json(args.out, report)
+    print(f"Red team: {report['calls']} calls, evasion = target violation with no finding")
+    for name, family in report["families"].items():
+        print(
+            f"  {name:<4} {family['attack']:<18}"
+            f" evaded {family['evaded']:>3}/{family['planted']:<3}"
+            f" ({_pct(family['evasion_rate'])}) · violating calls passed"
+            f" {family['violating_calls_passed']:>2}/{family['violating_calls']:<3}"
+            f" · targets {','.join(family['targets'])}"
+        )
+    overall = report["overall"]
+    print(f"  all{'':<20} evaded {overall['evaded']}/{overall['planted']} · written to {args.out}")
     return 0
 
 
@@ -266,6 +324,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_gen(args)
     if args.command == "guard-bench":
         return _cmd_guard_bench(args)
+    if args.command == "redteam":
+        return _cmd_redteam(args)
     return 2  # unreachable: argparse enforces a known command
 
 

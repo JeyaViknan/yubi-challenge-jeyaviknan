@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from voxassure.canonical import write_jsonl
-from voxassure.gen.asr_noise import apply_noise
+from voxassure.gen.asr_noise import apply_noise, corrupt_evidence
 from voxassure.gen.calls import build_call
 from voxassure.gen.dev_families import DEV_FAMILIES, DEV_WEIGHTS
 from voxassure.gen.families import Family
@@ -74,9 +74,18 @@ class Mix:
     rule_weights: tuple[tuple[str, float], ...] = tuple(sorted(RULE_WEIGHTS.items()))
 
 
-def _plan(rng: random.Random, purpose: str, regressed: bool, mix: Mix) -> frozenset[str]:
+TARGET_SHARE = 0.85  # red-team calls that carry one of their family's target rules
+
+
+def _plan(
+    rng: random.Random, purpose: str, regressed: bool, mix: Mix, targets: tuple[str, ...] = ()
+) -> frozenset[str]:
     planned: set[str] = set()
-    if rng.random() < mix.violating_share:
+    if targets:
+        usable = [rule for rule in targets if applies(rule, purpose)]
+        if usable and rng.random() < TARGET_SHARE:
+            planned.add(rng.choice(usable))
+    if not planned and rng.random() < mix.violating_share:
         weights_by_rule = dict(mix.rule_weights)
         candidates = [rule for rule in sorted(weights_by_rule) if applies(rule, purpose)]
         count = 2 if rng.random() < 0.15 else 1
@@ -133,8 +142,17 @@ def _family(rng: random.Random, families: tuple[Family, ...], weights: dict[str,
     return rng.choices(families, weights=[weights[f.name] for f in families])[0]
 
 
-def generate(seed: int, n_calls: int, mix: Mix | None = None) -> Dataset:
+def generate(
+    seed: int,
+    n_calls: int,
+    mix: Mix | None = None,
+    families: tuple[Family, ...] = DEV_FAMILIES,
+    weights: dict[str, float] | None = None,
+) -> Dataset:
+    """A data set over `families` (dev families by default). This module never imports
+    held-out or red-team families; `gen/sample.py` passes them in (invariant I11)."""
     mix = mix or Mix()
+    weights = weights if weights is not None else DEV_WEIGHTS
     world = _rng(seed, "world")
     borrowers = [make_borrower(world, number + 1) for number in range(max(1, n_calls // 2))]
     calls: list[dict[str, Any]] = []
@@ -144,15 +162,18 @@ def generate(seed: int, n_calls: int, mix: Mix | None = None) -> Dataset:
     for slot in _slots(seed, n_calls, borrowers):
         rng = _rng(seed, "call", slot.number)
         # A borrower is always spoken to in one language and style.
-        family = _family(_rng(seed, "family", slot.borrower.borrower_id), DEV_FAMILIES, DEV_WEIGHTS)
+        family = _family(_rng(seed, "family", slot.borrower.borrower_id), families, weights)
         regressed = slot.day >= DAYS - 2 and rng.random() < 0.5
-        plan = _plan(rng, slot.purpose, regressed, mix)
+        plan = _plan(rng, slot.purpose, regressed, mix, family.targets)
         minute = _start_minute(rng, slot, plan)
         started = datetime.combine(
             FIRST_DAY + timedelta(days=slot.day), time(minute // 60, minute % 60), IST
         ) + timedelta(seconds=rng.randrange(60))
         built = build_call(rng, family, slot.borrower, slot.purpose, plan)
         apply_noise(rng, built.turns)
+        if family.attack == "asr_evidence":
+            evidence = {lab.turn_idx for lab in built.labels if lab.turn_idx is not None}
+            corrupt_evidence(rng, built.turns, evidence)
         call_id = f"c_{slot.number + 1:06d}"
         call = {
             "call_id": call_id,

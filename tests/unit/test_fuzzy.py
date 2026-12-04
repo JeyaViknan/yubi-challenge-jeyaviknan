@@ -172,8 +172,8 @@ def test_negation_stops_at_punctuation() -> None:
 
 
 def test_context_terms_are_prefixed_words() -> None:
-    assert context_terms("Your brother?") == ["p:your", "p:brother"]
-    assert context_terms("") == []
+    assert context_terms("Your brother?") == ("p:your", "p:brother")
+    assert context_terms("") == ()
 
 
 def test_vectorizer_rows_are_normalised_with_cue_columns() -> None:

@@ -7,7 +7,7 @@ INPUT ?=
 LOCK_FLAGS = --python-version 3.12 --universal --generate-hashes \
              --exclude-newer 2026-10-31 --custom-compile-command "make lock"
 
-.PHONY: run run-local setup lock data test test-all lint typecheck check clean bench guard-bench
+.PHONY: run run-local setup lock data test test-all lint typecheck check clean bench guard-bench redteam
 
 run:
 	scripts/time_run.sh $(INPUT)
@@ -19,7 +19,7 @@ run-local:
 # Regenerates the committed sample byte-for-byte (tests/e2e/test_data_regen.py checks it).
 data:
 	PYTHONPATH=src PYTHONHASHSEED=0 $(PYTHON) -m voxassure gen --seed 20261204 --n-calls 3000 \
-	  --out data/sample
+	  --families sample --out data/sample
 
 setup:
 	uv venv --python 3.12 .venv
@@ -36,11 +36,15 @@ test-all:
 	$(PYTHON) -m pytest -q -m "slow or not slow" --cov --cov-report=term
 
 # Benchmarks write bench/results/*.json with the environment they ran in.
-bench: guard-bench
+bench: guard-bench redteam
 
 guard-bench:
 	PYTHONPATH=src PYTHONHASHSEED=0 $(PYTHON) -m voxassure guard-bench --input data/sample \
 	--min-checks 100000 --out bench/results/guard_latency.json
+
+# Red-team evasion rates per family (tests/adversarial/ asserts them as regression guards).
+redteam:
+	PYTHONPATH=src PYTHONHASHSEED=0 $(PYTHON) -m voxassure redteam --out bench/results/redteam.json
 
 lint:
 	$(PYTHON) -m ruff check src tests scripts

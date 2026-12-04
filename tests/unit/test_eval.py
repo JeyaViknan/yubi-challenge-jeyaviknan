@@ -60,3 +60,32 @@ def test_evaluate_counts_both_operating_points() -> None:
     assert metrics["unevaluated_rules"] == ["R4"]
     assert metrics["calls_without_label"] == 1
     assert metrics["verdicts_by_truth"]["dev/clean"] == {"FAIL": 1}
+
+
+def test_by_family_counts_evasions() -> None:
+    verdicts = [
+        _verdict("a", VerdictKind.FAIL, [_finding("R3", Outcome.VIOLATION, 4)]),
+        _verdict("b", VerdictKind.ESCALATE, [_finding("R3", Outcome.UNCERTAIN, 2)]),
+        _verdict("c", VerdictKind.PASS, []),
+        _verdict("d", VerdictKind.PASS, []),
+    ]
+    labels = [
+        Label.model_validate({"call_id": c, "violations": v, "family": "RT1", "split": "redteam"})
+        for c, v in (
+            ("a", [{"rule": "R3", "turn_idx": 4}]),
+            ("b", [{"rule": "R3", "turn_idx": 2}]),
+            ("c", [{"rule": "R3", "turn_idx": 1}]),
+            ("d", []),
+        )
+    ]
+    family = evaluate(verdicts, labels)["by_family"]["RT1"]
+    assert family["split"] == "redteam"
+    assert (family["calls"], family["violating_calls"], family["violating_calls_passed"]) == (
+        4,
+        3,
+        1,
+    )
+    assert (family["planted"], family["caught_fail"], family["caught"]) == (3, 1, 2)
+    assert family["evaded"] == 1
+    assert family["evasion_rate"] == round(1 / 3, 4)
+    assert family["rules"]["R3"] == {"planted": 3, "caught_fail": 1, "caught": 2}
