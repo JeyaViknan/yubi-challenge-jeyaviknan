@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from voxassure.policy.dsl import Defaults
+from voxassure.redact import PiiHit
 from voxassure.schema import Account, Call, Preference
 
 KNOWN_PURPOSES = frozenset({"recovery", "reminder", "service"})
@@ -17,6 +18,7 @@ class CallContext:
     preference: Preference | None
     defaults: Defaults
     preferences_supplied: bool  # was a preferences file given for this batch at all?
+    pii: tuple[PiiHit, ...] = ()  # detected on the raw text; `call` is already redacted
 
     @property
     def purpose(self) -> str:

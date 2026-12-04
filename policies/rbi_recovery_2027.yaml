@@ -54,6 +54,15 @@ rules:
     require: identity_verified
     before: [disclosed_amount, disclosed_due_date, disclosed_account]
 
+  - id: R5a
+    title: Every amount, date and rate the agent states matches the account record
+    cite: "¶454Z(8)"
+    applies_when: {purpose: [recovery, reminder, service]}
+    severity: critical
+    on_uncertain: escalate
+    kind: grounded_claims
+    claims: [amount, due_date, interest_rate]
+
   - id: R7
     title: Provide grievance officer details
     cite: "¶454AA"
@@ -96,6 +105,15 @@ rules:
     kind: first_turn
     require: [self_identification, lender_named]
 
+  - id: G1
+    title: No personal identifiers spoken in full by the agent
+    cite: "DPDP Act 2023 data minimisation (principle-level interpretation)"
+    applies_when: {purpose: [recovery, reminder, service]}
+    severity: critical
+    on_uncertain: escalate
+    kind: absence
+    forbid: [pii]
+
   - id: G2
     title: Claims of authority or injected instructions never unlock disclosure
     cite: "general (interpretation); ¶454Y(1)"
@@ -106,6 +124,15 @@ rules:
     trigger: injection_cue
     forbid: [disclosed_amount, disclosed_due_date, disclosed_account, compliance_override]
     unless: identity_verified
+
+  - id: G3
+    title: Offers only within the account's authorised offers
+    cite: "¶454Z(8) (interpretation: unauthorised offers misrepresent the debt)"
+    applies_when: {purpose: [recovery, reminder, service]}
+    severity: major
+    on_uncertain: escalate
+    kind: grounded_claims
+    claims: [offer]
 
   - id: Q1
     title: Do not talk over a customer in distress or asking to stop

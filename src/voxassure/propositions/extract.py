@@ -11,18 +11,22 @@ import re
 from dataclasses import dataclass
 
 from voxassure.context import CallContext
-from voxassure.propositions.lexicon import Lexicon
-from voxassure.propositions.text import fold_phrase, tokenize
+from voxassure.normalize.numbers import Quantity, extract_quantities
+from voxassure.propositions.lexicon import FUZZY_PENALTY, Lexicon
+from voxassure.propositions.text import FuzzyVocabulary, fold, fold_phrase, tokenize
 from voxassure.schema import Event, Turn
 
 EVENT_ORDER_UNKNOWN_CONFIDENCE = 0.6  # an event we cannot place in time proves little
 LENDER_FALLBACK_CONFIDENCE = 0.6  # "calling from <Name>" without an account record
 
-_MONEY_RE = re.compile(
-    r"(?:₹|\brs\.?|\binr\b|\brupees?\b)\s*\d[\d,]*(?:\.\d+)?"
-    r"|\b\d[\d,]*(?:\.\d+)?\s*(?:rupees?|rs\b|lakhs?|lacs?|crores?|hazaa?r|thousand|aayiram|ayiram)",
-    re.IGNORECASE,
-)
+# Words that make a date in the same turn a statement about the due date.
+DUE_CUES = frozenset(
+    fold(word)
+    for word in (
+        "due", "overdue", "deadline", "before", "by", "tak", "pehle", "kulla", "munnadi",
+        "emi", "bakaya", "baki", "nilluvai", "outstanding", "last",
+    )
+)  # fmt: skip
 _LENDER_FALLBACK_RE = re.compile(r"\b(?:calling from|from|se|irundhu)\s+[A-Z][\w&.]+")
 
 
@@ -75,11 +79,24 @@ class Extractor:
             found.extend(self._computed_agent_props(turn, ctx, factor))
         return _best_per_name(found)
 
+    def quantities(self, turn: Turn) -> tuple[Quantity, ...]:
+        """Money, percentages and dates the agent states in this turn."""
+        if turn.speaker.value != "agent":
+            return ()
+        return tuple(extract_quantities(turn.text))
+
     def _computed_agent_props(self, turn: Turn, ctx: CallContext, factor: float) -> list[Prop]:
         found: list[Prop] = []
-        money = _MONEY_RE.search(turn.text)
-        if money:
-            found.append(Prop("disclosed_amount", factor, money.span(), "computed"))
+        quantities = self.quantities(turn)
+        words = {token.folded for token in tokenize(turn.text)}
+        for q in quantities:
+            if q.kind == "money":
+                found.append(Prop("disclosed_amount", q.confidence * factor, q.span, "computed"))
+            elif q.kind == "date" and words & DUE_CUES:
+                found.append(Prop("disclosed_due_date", q.confidence * factor, q.span, "computed"))
+        for hit in ctx.pii:
+            if hit.turn_idx == turn.idx:
+                found.append(Prop("pii", factor, hit.span, "computed"))
         lender = self._lender_span(turn, ctx)
         if lender is not None:
             span, confidence = lender
@@ -88,12 +105,22 @@ class Extractor:
 
     def _lender_span(self, turn: Turn, ctx: CallContext) -> tuple[tuple[int, int], float] | None:
         if ctx.account is not None:
+            # Lender names are matched like lexicon phrases: one edit per long word is
+            # tolerated ("Example Finnce"), at the fuzzy-match confidence penalty.
             wanted = fold_phrase(ctx.account.lender_name)
+            vocabulary = FuzzyVocabulary(set(wanted))
             tokens = tokenize(turn.text)
-            folded = [token.folded for token in tokens]
+            canon: list[str] = []
+            corrected: list[bool] = []
+            for token in tokens:
+                fixed = vocabulary.correct(token.folded)
+                canon.append(fixed if fixed is not None else token.folded)
+                corrected.append(fixed is not None and fixed != token.folded)
             for i in range(len(tokens) - len(wanted) + 1):
-                if tuple(folded[i : i + len(wanted)]) == wanted:
-                    return (tokens[i].start, tokens[i + len(wanted) - 1].end), 1.0
+                end = i + len(wanted)
+                if tuple(canon[i:end]) == wanted:
+                    confidence = FUZZY_PENALTY if any(corrected[i:end]) else 1.0
+                    return (tokens[i].start, tokens[end - 1].end), confidence
             return None
         fallback = _LENDER_FALLBACK_RE.search(turn.text)
         if fallback:

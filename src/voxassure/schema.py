@@ -113,6 +113,8 @@ class Account(_InputModel):
     account_ref: str
     borrower_id: str
     amount_due_inr: Decimal
+    # Other figures the agent may legitimately state (EMI, late fee, ...), by name.
+    known_amounts_inr: dict[str, Decimal] = Field(default_factory=dict)
     due_date: date
     interest_rate_pct: Decimal | None = None
     dpd: int | None = Field(default=None, ge=0)
@@ -143,6 +145,7 @@ class Label(_InputModel):
     call_id: str
     violations: tuple[LabelledViolation, ...] = ()
     family: str = "unknown"
+    split: str = "unknown"  # dev | heldout | redteam | canary
     is_canary: bool = False
 
 

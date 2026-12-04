@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from voxassure.canonical import canonical_json
 from voxassure.context import CallContext
+from voxassure.normalize.numbers import Quantity
 from voxassure.propositions.extract import Extractor, Prop
 from voxassure.schema import Event, Turn
 
@@ -22,6 +23,7 @@ class Step:
     turn: Turn | None
     event: Event | None
     props: tuple[Prop, ...]
+    quantities: tuple[Quantity, ...] = ()
 
     def get(self, name: str) -> Prop | None:
         for prop in self.props:
@@ -70,6 +72,7 @@ def build_timeline(ctx: CallContext, extractor: Extractor) -> list[Step]:
         while pending < len(timed_events) and timed_events[pending][0] <= start:
             steps.append(timed_events[pending][1])
             pending += 1
-        steps.append(Step(turn, None, extractor.turn_props(turn, ctx)))
+        props = extractor.turn_props(turn, ctx)
+        steps.append(Step(turn, None, props, extractor.quantities(turn)))
     steps.extend(step for _, step in timed_events[pending:])
     return steps

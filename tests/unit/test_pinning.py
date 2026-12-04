@@ -5,7 +5,12 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-FORBIDDEN = ("torch", "transformers", "sentence-transformers", "langchain", "openai")
+# The runtime image ships exactly these packages: numerical code is plain numpy, and there
+# is no network client or model runtime, so the audit cannot depend on an external service.
+RUNTIME_ALLOWED = frozenset(
+    {"annotated-types", "numpy", "pydantic", "pydantic-core", "pyyaml", "typing-extensions",
+     "typing-inspection"}
+)  # fmt: skip
 
 
 def _pyproject_deps() -> list[str]:
@@ -34,10 +39,10 @@ def test_lockfiles_pin_and_hash_every_package() -> None:
             assert "--hash=sha256:" in block, block.splitlines()[0]
 
 
-def test_no_forbidden_dependencies() -> None:
-    lock = (ROOT / "requirements-dev.lock").read_text(encoding="utf-8").lower()
-    for name in FORBIDDEN:
-        assert not re.search(rf"^{re.escape(name)}==", lock, flags=re.MULTILINE), name
+def test_runtime_lock_contains_only_allowed_packages() -> None:
+    lock = (ROOT / "requirements.lock").read_text(encoding="utf-8").lower()
+    names = set(re.findall(r"^([a-z0-9][a-z0-9._-]*)==", lock, flags=re.MULTILINE))
+    assert names == RUNTIME_ALLOWED
 
 
 def test_base_image_is_pinned_by_digest() -> None:

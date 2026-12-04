@@ -6,7 +6,6 @@ from abc import ABC, abstractmethod
 
 from voxassure.context import CallContext
 from voxassure.policy.dsl import Defaults, RuleBase
-from voxassure.propositions.extract import asr_factor
 from voxassure.schema import Finding, Outcome, Speaker, Tier, Turn
 from voxassure.timeline import Step
 
@@ -53,10 +52,17 @@ class Monitor[S, R: RuleBase](ABC):
         )
 
     def turn_trust(self, step: Step) -> float:
-        """How much an absence of evidence in this turn can be trusted (its ASR factor)."""
-        if step.turn is None:
+        """How far a finding that rests on this turn's transcript can be trusted.
+
+        This is the raw ASR confidence, stricter than the factor used for evidence that
+        was found (`asr_factor`): a phrase garbled by ASR looks exactly like a phrase that
+        was never said, so a "missing" or "wrong" finding on a turn transcribed below the
+        certainty threshold is UNCERTAIN, never a confident violation. A turn with no ASR
+        confidence is reference text and is fully trusted.
+        """
+        if step.turn is None or step.turn.asr_conf is None:
             return 1.0
-        return asr_factor(step.turn, self.defaults.asr_trust)
+        return step.turn.asr_conf
 
 
 def agent_turn(step: Step) -> Turn | None:

@@ -6,9 +6,12 @@ import argparse
 import sys
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 from voxassure import __version__
 from voxassure.canonical import write_json, write_jsonl
+from voxassure.eval.metrics import evaluate, load_labels
+from voxassure.gen.generate import generate
 from voxassure.inputs import load_inputs
 from voxassure.pipeline import run_batch
 from voxassure.policy.compiler import load_policy
@@ -28,6 +31,11 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--out", type=Path, default=Path("out"), help="output directory")
     run.add_argument("--pack", type=Path, default=DEFAULT_PACK, help="policy pack YAML")
     run.add_argument("--lexicon", type=Path, default=DEFAULT_LEXICON, help="cue lexicon YAML")
+
+    gen = commands.add_parser("gen", help="generate a labelled synthetic data set")
+    gen.add_argument("--seed", type=int, default=20261204)
+    gen.add_argument("--n-calls", type=int, default=3000)
+    gen.add_argument("--out", type=Path, default=Path("data/sample"))
     return parser
 
 
@@ -64,6 +72,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
         "violations_by_severity": {s.value: severity_counts.get(s.value, 0) for s in Severity},
         "degraded_rules": degraded,
     }
+    labels_path = args.input / "labels.jsonl"
+    metrics = None
+    if labels_path.exists():
+        # Labelled mode. Labels are read only here, after every verdict has been written.
+        metrics = evaluate(result.verdicts, load_labels(labels_path))
+        write_json(args.out / "metrics.json", metrics)
     write_json(args.out / "assurance.json", statement)
 
     pack = f"{policy.pack.pack}@{policy.pack.version} ({policy.policy_hash[:19]}…)"
@@ -78,6 +92,41 @@ def _cmd_run(args: argparse.Namespace) -> int:
     )
     print(f"Degraded-mode rules:{' ' + ', '.join(degraded) if degraded else ' none'}")
     print(f"Ingest:             {len(loaded.errors)} malformed records skipped")
+    if metrics is not None:
+        _print_metrics(metrics)
+    return 0
+
+
+def _print_metrics(metrics: dict[str, Any]) -> None:
+    rules = metrics["rules"]
+    print("Per-rule recall (all labelled calls; FAIL / FAIL+ESCALATE) and precision (FAIL):")
+    for rule in sorted(rules):
+        scores = rules[rule]["all"]
+        fail, either = scores["fail"], scores["fail_or_escalate"]
+        if fail["tp"] + fail["fn"] == 0:
+            continue
+        print(
+            f"  {rule:<4} n={fail['tp'] + fail['fn']:<4} recall {_pct(fail['recall'])} / "
+            f"{_pct(either['recall'])}  (95% lower bound {_pct(_low(either['recall_ci95']))})"
+            f"  precision {_pct(fail['precision'])}"
+        )
+    unevaluated = metrics["unevaluated_rules"]
+    if unevaluated:
+        print(f"Labelled but not in this pack: {', '.join(str(r) for r in unevaluated)}")
+
+
+def _pct(value: object) -> str:
+    return "  n/a" if value is None else f"{float(str(value)) * 100:5.1f}%"
+
+
+def _low(interval: object) -> object:
+    return interval[0] if isinstance(interval, list) else None
+
+
+def _cmd_gen(args: argparse.Namespace) -> int:
+    dataset = generate(args.seed, args.n_calls)
+    dataset.write(args.out)
+    print(f"wrote {len(dataset.calls)} calls, {len(dataset.accounts)} accounts to {args.out}")
     return 0
 
 
@@ -85,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "run":
         return _cmd_run(args)
+    if args.command == "gen":
+        return _cmd_gen(args)
     return 2  # unreachable: argparse enforces a known command
 
 

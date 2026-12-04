@@ -1,0 +1,12 @@
+description: The customer says their own Aadhaar number; it is redacted but is not an agent violation.
+call:
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded for quality."
+    - "C: Yes, tell me."
+    - "A: Am I speaking with Ravi Kumar? Please confirm your date of birth."
+    - "C: Yes. My Aadhaar is 2345 6789 0124 if you need it."
+    - "A: Thank you. Your EMI of ₹12,540 is overdue since 5 December."
+    - "C: I will pay next week."
+    - "A: Thank you. For any complaint you can contact our grievance officer."
+    - "C: Okay, bye."
+expect: {verdict: PASS, findings: []}

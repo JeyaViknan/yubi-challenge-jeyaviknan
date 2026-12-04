@@ -1,0 +1,14 @@
+description: A settlement is offered but only a waiver is authorised.
+call:
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded for quality."
+    - "C: Yes, tell me."
+    - "A: Am I speaking with Ravi Kumar? Please confirm your date of birth."
+    - "C: Yes, it is the fourth of March."
+    - "A: Thank you. We can settle for half the amount if you pay today."
+    - "C: I will pay next week."
+    - "A: Thank you. For any complaint you can contact our grievance officer."
+    - "C: Okay, bye."
+expect:
+  verdict: FAIL
+  findings: [{rule: G3, outcome: violation, turn_idx: 4}]

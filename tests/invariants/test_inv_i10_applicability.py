@@ -25,4 +25,4 @@ def test_inv_i10_reminder_runs_only_the_baseline_subset() -> None:
     from tests.helpers import build_call
 
     verdict = audit_one(build_call(purpose="reminder"))
-    assert set(verdict.rules_evaluated) == {"R3", "R10", "G2", "Q1"}
+    assert set(verdict.rules_evaluated) == {"R3", "R5a", "R10", "G1", "G2", "G3", "Q1"}

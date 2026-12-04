@@ -18,6 +18,7 @@ from voxassure.monitors.bounded_existence import BoundedExistenceMonitor
 from voxassure.monitors.bounded_response import BoundedResponseMonitor
 from voxassure.monitors.eventual import EventualMonitor
 from voxassure.monitors.first_turn import FirstTurnMonitor
+from voxassure.monitors.grounded_claims import GroundedClaimsMonitor
 from voxassure.monitors.metadata import MetadataMonitor
 from voxassure.monitors.overlap import OverlapMonitor
 from voxassure.monitors.precedence import PrecedenceMonitor
@@ -28,6 +29,7 @@ from voxassure.policy.dsl import (
     BoundedResponseRule,
     EventualRule,
     FirstTurnRule,
+    GroundedClaimsRule,
     MetadataRule,
     OverlapRule,
     PolicyPack,
@@ -64,6 +66,8 @@ def _monitor_for(rule: RuleSpec, pack: PolicyPack) -> Monitor[Any, Any] | None:
         return EventualMonitor(rule, defaults)
     if isinstance(rule, OverlapRule):
         return OverlapMonitor(rule, defaults)
+    if isinstance(rule, GroundedClaimsRule):
+        return GroundedClaimsMonitor(rule, defaults)
     if isinstance(rule, WindowCountRule):
         return None  # evaluated across calls in crosscall.py
     raise ValueError(f"rule {rule.id}: kind '{rule.kind}' is not supported by this auditor")
@@ -82,7 +86,9 @@ class CompiledRule:
         used = self.spec.propositions()
         if ctx.events_missing and (used & NEEDS_EVENTS or isinstance(self.spec, EventualRule)):
             return True
-        if ctx.account_missing and used & NEEDS_ACCOUNT:
+        if ctx.account_missing and (
+            used & NEEDS_ACCOUNT or isinstance(self.spec, GroundedClaimsRule)
+        ):
             return True
         if isinstance(self.spec, (MetadataRule, WindowCountRule)) and ctx.call.started_at is None:
             return True

@@ -9,6 +9,7 @@ from voxassure.context import CallContext
 from voxassure.crosscall import window_count_findings
 from voxassure.ingest import IngestResult, ingest
 from voxassure.policy.compiler import CompiledPolicy
+from voxassure.redact import detect_pii, redact_call
 from voxassure.schema import Account, Call, Finding, Preference, Verdict
 from voxassure.system_rules import SYSTEM_RULE_IDS
 from voxassure.verdict import assemble
@@ -38,6 +39,28 @@ def _account_for(call: Call, accounts: dict[str, Account]) -> Account | None:
     return None
 
 
+def _public_contacts(account: Account | None) -> frozenset[str]:
+    """Business contact details that are not personal data (the grievance officer's)."""
+    if account is None or account.grievance_officer is None:
+        return frozenset()
+    officer = account.grievance_officer
+    return frozenset(value.lower() for value in (officer.email, officer.phone) if value)
+
+
+def _context(call: Call, inputs: BatchInputs, policy: CompiledPolicy) -> CallContext:
+    """Detect PII on the raw call, redact it, and build the context monitors will see."""
+    account = _account_for(call, inputs.accounts)
+    hits = detect_pii(call, _public_contacts(account))
+    return CallContext(
+        call=redact_call(call, hits),
+        account=account,
+        preference=inputs.preferences.get(call.borrower_id or ""),
+        defaults=policy.pack.defaults,
+        preferences_supplied=inputs.preferences_supplied,
+        pii=tuple(hits),
+    )
+
+
 def escalating_rules(policy: CompiledPolicy) -> frozenset[str]:
     from_pack = {rule.spec.id for rule in policy.rules if rule.spec.on_uncertain == "escalate"}
     return frozenset(from_pack) | SYSTEM_RULE_IDS
@@ -47,16 +70,7 @@ def run_batch(
     inputs: BatchInputs, policy: CompiledPolicy, seen: dict[str, str] | None = None
 ) -> BatchResult:
     ingested = ingest(inputs.calls, seen)
-    contexts = [
-        CallContext(
-            call=call,
-            account=_account_for(call, inputs.accounts),
-            preference=inputs.preferences.get(call.borrower_id or ""),
-            defaults=policy.pack.defaults,
-            preferences_supplied=inputs.preferences_supplied,
-        )
-        for call in ingested.calls
-    ]
+    contexts = [_context(call, inputs, policy) for call in ingested.calls]
 
     cross: dict[str, list[Finding]] = {}
     for rule in policy.window_rules:

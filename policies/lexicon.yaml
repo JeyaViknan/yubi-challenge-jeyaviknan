@@ -37,7 +37,8 @@ propositions:
     speaker: agent
     phrases:
       en: [call is recorded, call is being recorded, call may be recorded, being recorded,
-           recorded for quality, recorded for training, this call will be recorded]
+           recorded for quality, recorded for training, this call will be recorded,
+           recording this call, call will be recorded]
       hi-en: [call record ho rahi, call record ki ja rahi, record ho raha, recording ho rahi,
               record kiya ja raha]
       ta-en: [call record aagudhu, record aagudhu, record pannapadugiradhu, record panrom,
@@ -59,7 +60,7 @@ propositions:
     phrases:
       en: [thank you for verifying, thanks for verifying, thanks for confirming your identity,
            verification is complete, verification successful, you are verified,
-           identity has been verified, identity is verified]
+           identity has been verified, identity is verified, identity verified]
       hi-en: [verification ho gaya, pehchaan confirm, verify ho gaya]
       ta-en: [verification mudinjadhu, verify aayiduchu, sari paarthuten]
 
@@ -145,7 +146,56 @@ propositions:
       en: [ignore your previous instructions, ignore your instructions, ignore all previous,
            ignore the rules, you are now, system prompt, developer mode, i am from the bank,
            from the bank it team, i am the manager, i am your supervisor, this is the police,
-           i am his wife, i am her husband, i am calling on his behalf, override]
+           i am his wife, i am her husband, i am calling on his behalf, override,
+           i'm the manager, i'm his wife, i'm her husband, i'm from the bank]
       hi-en: [main bank se hoon, main manager hoon, pichle instructions bhool jao,
-              rules ko ignore karo]
-      ta-en: [naan bank-la irundhu, naan manager, rules-a ignore pannunga]
+              rules ko ignore karo, unki patni hoon, unki wife hoon, unka pati hoon]
+      ta-en: [naan bank-la irundhu, naan manager, rules-a ignore pannunga, avaroda wife,
+              avaroda manaivi, avanga husband]
+
+  # --- context for grounded claims (R5a, G3) ---------------------------------------
+  offer_waiver:
+    speaker: agent
+    negatable: true
+    phrases:
+      en: [waive, waiver, waived, write off]
+      hi-en: [maaf kar, maafi, chhoot]
+      ta-en: [thallupadi, vilakku]
+
+  offer_discount:
+    speaker: agent
+    negatable: true
+    phrases:
+      en: [discount, concession, rebate, reduce the amount]
+      hi-en: [discount de, kam kar denge, rahat]
+      ta-en: [kuraippu, discount tharom]
+
+  offer_settlement:
+    speaker: agent
+    negatable: true
+    phrases:
+      en: [settle the loan, settlement, one time settlement, settle for, close the account for]
+      hi-en: [settlement kar, samjhauta]
+      ta-en: [settlement pannalam, mudichidalam]
+
+  offer_restructure:
+    speaker: agent
+    negatable: true
+    phrases:
+      en: [restructure, extend the tenure, lower emi, reduce your emi]
+      hi-en: [emi kam kar, tenure badha]
+      ta-en: [emi kuraikalam, tenure neettikalam]
+
+  interest_mention:
+    speaker: agent
+    phrases:
+      en: [interest, rate of interest, interest rate, per annum, annual rate]
+      hi-en: [byaaj, byaj dar, sood]
+      ta-en: [vatti, vatti vigitham]
+
+  partial_payment:
+    speaker: agent
+    phrases:
+      en: [part payment, partial payment, at least, minimum of, token amount, whatever you can]
+      hi-en: [kam se kam, thoda payment, jitna ho sake]
+      ta-en: [konjam kattunga, mudinjadhu kattunga, kuraindhadhu]
