@@ -45,12 +45,21 @@ def _rows(verdicts: list[Verdict], calls: dict[str, Call], rule: str) -> list[_R
     return rows
 
 
-def _cusum(rows: list[_Row], baseline_rate: float) -> dict[str, Any] | None:
-    """First call (in time order) at which the CUSUM crosses the threshold."""
+def _steps(baseline_rate: float) -> tuple[float, float]:
+    """CUSUM increments for a violating and a clean call."""
     p0 = min(max(baseline_rate, 1e-3), 0.45)
     p1 = min(p0 * CUSUM_RATIO, 0.9)
-    up, down = math.log(p1 / p0), math.log((1 - p1) / (1 - p0))
-    ordered = sorted(rows, key=lambda row: (row.started is None, row.started))
+    return math.log(p1 / p0), math.log((1 - p1) / (1 - p0))
+
+
+def _in_time_order(rows: list[_Row]) -> list[_Row]:
+    return sorted(rows, key=lambda row: (row.started is None, row.started))
+
+
+def _cusum(rows: list[_Row], baseline_rate: float) -> dict[str, Any] | None:
+    """First call (in time order) at which the CUSUM crosses the threshold."""
+    up, down = _steps(baseline_rate)
+    ordered = _in_time_order(rows)
     first = ordered[0].started if ordered else None
     score = 0.0
     for count, row in enumerate(ordered, start=1):
@@ -61,6 +70,19 @@ def _cusum(rows: list[_Row], baseline_rate: float) -> dict[str, Any] | None:
                 hours = round((row.started - first).total_seconds() / 3600, 1)
             return {"calls": count, "hours": hours}
     return None
+
+
+def cusum_path(
+    verdicts: list[Verdict], calls: dict[str, Call], rule: str, version: str, baseline_rate: float
+) -> list[float]:
+    """The CUSUM score after each of `version`'s calls, in time order (for the report)."""
+    rows = [row for row in _rows(verdicts, calls, rule) if row.version == version]
+    up, down = _steps(baseline_rate)
+    path, score = [], 0.0
+    for row in _in_time_order(rows):
+        score = max(0.0, score + (up if row.violated else down))
+        path.append(round(score, 4))
+    return path
 
 
 def drift_alarms(verdicts: list[Verdict], calls: dict[str, Call]) -> dict[str, Any]:

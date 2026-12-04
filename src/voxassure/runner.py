@@ -2,7 +2,8 @@
 
     load inputs → inject canaries (blind) → audit (pipeline) → split canaries out →
     assurance layer (canary health, review sample and bound, drift, self-checks) →
-    incidents, audit log, statement; labels are read last, only in labelled mode.
+    incidents, audit log, statement, report.html; labels are read last, only in
+    labelled mode.
 
 The auditor proper is `pipeline.run_batch`; everything around it is the assurance
 layer and never changes a verdict (I11, I12).
@@ -12,7 +13,7 @@ from __future__ import annotations
 
 import shutil
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ from voxassure.ingest import IngestResult
 from voxassure.inputs import LoadedInputs, load_inputs
 from voxassure.pipeline import run_batch
 from voxassure.policy.compiler import CompiledPolicy
+from voxassure.report.html import ReportInputs, write_report
 from voxassure.schema import Call, Outcome, Severity, Verdict
 from voxassure.statement import fuzzy_summary, recall_summary
 
@@ -56,6 +58,7 @@ class RunOutcome:
     statement: dict[str, Any]
     metrics: dict[str, Any] | None
     exit_code: int
+    calls: dict[str, Call] = field(default_factory=dict)  # business calls, PII redacted
 
 
 def run(options: RunOptions, policy: CompiledPolicy) -> RunOutcome:
@@ -112,8 +115,11 @@ def run(options: RunOptions, policy: CompiledPolicy) -> RunOutcome:
     head = write_log(out / "audit_log.jsonl", records)
     statement["audit_log"] = {"records": len(records), "head": head}
     write_json(out / "assurance.json", statement)
+    review_ids = frozenset(v.call_id for v in sample)
+    report = ReportInputs(statement, metrics, verdicts, redacted, policy, canaries, review_ids)
+    write_report(out / "report.html", report)
     exit_code = EXIT_DEGRADED if options.strict and statement["health"] == "DEGRADED" else 0
-    return RunOutcome(statement, metrics, exit_code)
+    return RunOutcome(statement, metrics, exit_code, redacted)
 
 
 def _statement(

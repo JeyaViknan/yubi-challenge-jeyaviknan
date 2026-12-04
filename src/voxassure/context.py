@@ -11,6 +11,11 @@ from voxassure.schema import Account, Call, Preference
 KNOWN_PURPOSES = frozenset({"recovery", "reminder", "service"})
 
 
+def effective_purpose(call: Call, defaults: Defaults) -> str:
+    """The call's purpose; unknown purposes get the strictest pack (fail-closed)."""
+    return call.purpose if call.purpose in KNOWN_PURPOSES else defaults.unknown_purpose_as
+
+
 @dataclass(frozen=True)
 class CallContext:
     call: Call
@@ -23,9 +28,7 @@ class CallContext:
     @property
     def purpose(self) -> str:
         """Effective purpose. Unknown purposes get the strictest pack (fail-closed)."""
-        if self.call.purpose in KNOWN_PURPOSES:
-            return self.call.purpose
-        return self.defaults.unknown_purpose_as
+        return effective_purpose(self.call, self.defaults)
 
     @property
     def events_missing(self) -> bool:

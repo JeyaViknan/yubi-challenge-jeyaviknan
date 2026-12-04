@@ -7,8 +7,8 @@ INPUT ?=
 LOCK_FLAGS = --python-version 3.12 --universal --generate-hashes \
              --exclude-newer 2026-10-31 --custom-compile-command "make lock"
 
-.PHONY: run run-local verify-log setup lock data test test-all lint typecheck check clean bench \
-        guard-bench redteam
+.PHONY: run run-local report verify-log setup lock data test test-all lint typecheck check clean \
+        bench bench-offline guard-bench redteam
 
 run:
 	scripts/time_run.sh $(INPUT)
@@ -40,8 +40,17 @@ test:
 test-all:
 	$(PYTHON) -m pytest -q -m "slow or not slow" --cov --cov-report=term
 
+# Writes out/report.html (and the rest of out/) without Docker.
+report: run-local
+	@echo "report: out/report.html (self-contained, open it in a browser)"
+
 # Benchmarks write bench/results/*.json with the environment they ran in.
-bench: guard-bench redteam
+bench: bench-offline guard-bench redteam
+
+# Throughput, 1/2/4-worker scaling, a 100k-call day, quality, assurance, 10x projection.
+bench-offline:
+	PYTHONPATH=src PYTHONHASHSEED=0 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+	$(PYTHON) -m voxassure bench --input data/sample --out-dir bench/results
 
 guard-bench:
 	PYTHONPATH=src PYTHONHASHSEED=0 $(PYTHON) -m voxassure guard-bench --input data/sample \

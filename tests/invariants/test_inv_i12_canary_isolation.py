@@ -21,8 +21,8 @@ from voxassure.inputs import load_inputs
 from voxassure.statement import render
 
 CANARY_SIDE = {"voxassure.assurance.canaries", "voxassure.gen.canaries", "voxassure.runner"}
-# Outputs that may differ with canaries on: the canary check itself and what records it.
-CANARY_OUTPUTS = {"canaries.json", "assurance.json", "audit_log.jsonl"}
+# Outputs that may differ with canaries on: the canary check itself and what reports it.
+CANARY_OUTPUTS = {"canaries.json", "assurance.json", "audit_log.jsonl", "report.html"}
 
 
 def _files(folder: Path) -> dict[str, bytes]:

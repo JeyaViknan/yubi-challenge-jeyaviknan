@@ -53,15 +53,17 @@ def test_inv_i11_auditor_import_closure_is_clean() -> None:
     seen = import_closure(AUDITOR_ENTRY_POINTS)
     assert {"voxassure.pipeline", "voxassure.gen.training"} <= seen
     assert seen & EVALUATION_ONLY == set()
-    assert [name for name in seen if name.startswith("voxassure.eval")] == []
+    assert [name for name in seen if name.startswith(("voxassure.eval", "voxassure.bench"))] == []
 
 
 def test_inv_i11_only_the_run_command_reads_labels() -> None:
+    """Generators write labels, evaluation and the benchmarks read them after a run has
+    finished; none of those is in the auditor's import closure (test above)."""
     readers = [
         name
         for name, path in modules().items()
         if "labels.jsonl" in path.read_text(encoding="utf-8")
-        and not name.startswith(("voxassure.gen", "voxassure.eval"))
+        and not name.startswith(("voxassure.gen", "voxassure.eval", "voxassure.bench"))
     ]
     assert readers == ["voxassure.runner"]  # labelled mode, after the verdicts are written
 

@@ -139,7 +139,7 @@ def render(statement: dict[str, Any], metrics: dict[str, Any] | None) -> list[st
         "(check: voxassure verify-log)"
     )
     if metrics is not None:
-        lines.extend(_metrics_lines(metrics))
+        lines.extend(metrics_lines(metrics))
     return lines
 
 
@@ -196,7 +196,7 @@ def _drift_line(drift: dict[str, Any]) -> str:
     return "Drift:              ALARM · " + " · ".join(parts)
 
 
-def _metrics_lines(metrics: dict[str, Any]) -> list[str]:
+def metrics_lines(metrics: dict[str, Any]) -> list[str]:
     lines = ["Per-rule recall (all labelled calls; FAIL / FAIL+ESCALATE) and precision (FAIL):"]
     rules = metrics["rules"]
     for rule in sorted(rules):

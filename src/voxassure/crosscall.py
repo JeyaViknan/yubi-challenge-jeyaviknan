@@ -11,9 +11,9 @@ from __future__ import annotations
 from collections import deque
 from datetime import datetime, timedelta
 
-from voxassure.context import CallContext
-from voxassure.policy.dsl import WindowCountRule
-from voxassure.schema import Finding, Outcome, Tier
+from voxassure.context import effective_purpose
+from voxassure.policy.dsl import Defaults, WindowCountRule
+from voxassure.schema import Call, Finding, Outcome, Tier
 
 
 def _finding(rule: WindowCountRule, outcome: Outcome, message: str) -> Finding:
@@ -31,19 +31,19 @@ def _finding(rule: WindowCountRule, outcome: Outcome, message: str) -> Finding:
 
 
 def window_count_findings(
-    rule: WindowCountRule, contexts: list[CallContext]
+    rule: WindowCountRule, calls: list[Call], defaults: Defaults
 ) -> dict[str, list[Finding]]:
     """Findings per call_id for calls that exceed any rolling-window limit.
 
     Only calls to which the rule applies are counted. A call with no borrower or no start
-    time cannot be placed in any window, so it gets an UNCERTAIN finding.
+    time cannot be placed in any window, so it gets an UNCERTAIN finding. Only call
+    metadata is read (borrower, start time, purpose), never the transcript.
     """
     out: dict[str, list[Finding]] = {}
     by_borrower: dict[str, list[tuple[datetime, str]]] = {}
-    for ctx in contexts:
-        if ctx.purpose not in rule.applies_when.purpose:
+    for call in calls:
+        if effective_purpose(call, defaults) not in rule.applies_when.purpose:
             continue
-        call = ctx.call
         if call.borrower_id is None or call.started_at is None or call.started_at.tzinfo is None:
             reason = "borrower id or timezone-aware start time missing; cannot count calls"
             out.setdefault(call.call_id, []).append(_finding(rule, Outcome.UNCERTAIN, reason))
@@ -51,11 +51,11 @@ def window_count_findings(
         by_borrower.setdefault(call.borrower_id, []).append((call.started_at, call.call_id))
 
     for borrower in sorted(by_borrower):
-        calls = sorted(by_borrower[borrower])
+        in_order = sorted(by_borrower[borrower])
         for limit in rule.limits:
             window = timedelta(hours=limit.window_hours)
             recent: deque[datetime] = deque()
-            for started, call_id in calls:
+            for started, call_id in in_order:
                 while recent and started - recent[0] >= window:
                     recent.popleft()
                 recent.append(started)

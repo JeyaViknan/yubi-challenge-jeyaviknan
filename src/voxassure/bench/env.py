@@ -48,6 +48,13 @@ def _version(package: str) -> str | None:
         return None
 
 
+def _load_average() -> float | None:
+    try:
+        return round(os.getloadavg()[0], 2)
+    except (OSError, AttributeError):
+        return None
+
+
 def environment() -> dict[str, Any]:
     ram = _ram_bytes()
     return {
@@ -58,6 +65,7 @@ def environment() -> dict[str, Any]:
         "ram_gib": round(ram / 2**30, 1) if ram else None,
         "os": platform.platform(),
         "docker": Path("/.dockerenv").exists(),
+        "load_average_1m": _load_average(),  # other work on the machine skews timings
         "python": platform.python_version(),
         "packages": {name: _version(name) for name in PACKAGES},
     }

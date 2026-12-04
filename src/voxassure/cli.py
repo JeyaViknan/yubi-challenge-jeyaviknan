@@ -8,16 +8,21 @@ import sys
 from pathlib import Path
 
 from voxassure import __version__
+from voxassure.adapters.jsonl import read_jsonl
 from voxassure.assurance.canaries import DEMO_SALT
 from voxassure.auditlog import verify_log
 from voxassure.bench.env import environment
 from voxassure.bench.guard import guard_latency
 from voxassure.canonical import write_json
+from voxassure.eval.metrics import evaluate, load_labels
+from voxassure.explain import explain_lines, find_verdict, redacted_call
 from voxassure.fuzzy.judges import Judge, RecordedJudge, judge_from_environment
 from voxassure.inputs import load_inputs
 from voxassure.policy.compiler import load_policy
+from voxassure.policy.dsl import load_pack
 from voxassure.runner import RunOptions, run
-from voxassure.statement import pct, render
+from voxassure.schema import Verdict
+from voxassure.statement import metrics_lines, pct, render
 
 DEFAULT_PACK = Path("policies/rbi_recovery_2027.yaml")
 DEFAULT_LEXICON = Path("policies/lexicon.yaml")
@@ -61,6 +66,40 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     bench.add_argument("--pack", type=Path, default=DEFAULT_PACK, help="policy pack YAML")
     bench.add_argument("--lexicon", type=Path, default=DEFAULT_LEXICON, help="cue lexicon YAML")
+
+    suite = commands.add_parser(
+        "bench", help="throughput, scaling, a 100k-call day, quality, assurance, 10x projection"
+    )
+    suite.add_argument("--input", type=Path, default=Path("data/sample"), help="labelled input")
+    suite.add_argument("--day-calls", type=int, default=100_000, help="size of the generated day")
+    suite.add_argument("--day-workers", type=int, default=4, help="workers for the day run")
+    suite.add_argument(
+        "--day-batch-calls",
+        type=int,
+        default=20_000,
+        help="largest borrower-partitioned batch the day is split into (bounds memory)",
+    )
+    suite.add_argument(
+        "--workers", default="1,2,4", help="worker counts for the scaling runs (comma list)"
+    )
+    suite.add_argument("--seed", type=int, default=20261205, help="seed of the generated day")
+    suite.add_argument("--out-dir", type=Path, default=Path("bench/results"))
+    suite.add_argument("--pack", type=Path, default=DEFAULT_PACK, help="policy pack YAML")
+    suite.add_argument("--lexicon", type=Path, default=DEFAULT_LEXICON, help="cue lexicon YAML")
+
+    evaluate = commands.add_parser(
+        "eval", help="score a finished run's verdicts against labels (writes metrics.json)"
+    )
+    evaluate.add_argument("--out", type=Path, default=Path("out"), help="the run's out/ folder")
+    evaluate.add_argument("--labels", type=Path, required=True, help="labels JSONL file")
+
+    explain = commands.add_parser("explain", help="one call's verdict, finding by finding")
+    explain.add_argument("call_id")
+    explain.add_argument("--out", type=Path, default=Path("out"), help="the run's out/ folder")
+    explain.add_argument(
+        "--input", type=Path, default=None, help="input folder, to show the redacted evidence"
+    )
+    explain.add_argument("--pack", type=Path, default=DEFAULT_PACK, help="policy pack YAML")
 
     gen = commands.add_parser("gen", help="generate a labelled synthetic data set")
     gen.add_argument("--seed", type=int, default=20261204)
@@ -133,6 +172,67 @@ def _cmd_guard_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_bench(args: argparse.Namespace) -> int:
+    from voxassure.bench.suite import BenchOptions, run_benchmarks
+
+    options = BenchOptions(
+        input=args.input,
+        out_dir=args.out_dir,
+        day_calls=args.day_calls,
+        day_workers=args.day_workers,
+        day_batch_calls=args.day_batch_calls,
+        worker_counts=tuple(int(w) for w in args.workers.split(",")),
+        seed=args.seed,
+    )
+    results = run_benchmarks(load_policy(args.pack, args.lexicon), options)
+    throughput = results["throughput.json"]
+    one_day = throughput["day"]
+    print(
+        f"Day: {one_day['calls']:,} calls in {one_day['batches']} borrower-partitioned batches, "
+        f"{one_day['wall_s']} s on {one_day['workers']} "
+        f"workers · {one_day['calls_per_core_s']} calls per core-second · peak RSS "
+        f"{one_day['peak_rss_mib']['process']} MiB (largest worker "
+        f"{one_day['peak_rss_mib']['largest_worker']} MiB)"
+    )
+    scaled = throughput["scaling"]
+    runs = " · ".join(f"{r['workers']}w {r['wall_s']} s" for r in scaled["runs"])
+    same = scaled["outputs_identical"]
+    print(f"Scaling on {scaled['calls']:,} calls: {runs} · identical outputs: {same}")
+    print(f"Hash chain: {throughput['hash_chain']['records_per_s']:,} records/s")
+    tenfold = results["projection.json"]["tenfold"]
+    print(
+        f"10x: {tenfold['cores_peak']} cores at peak, {tenfold['escalations_per_day']:,} "
+        f"escalations/day, {tenfold['reviewers_needed']:,} reviewers, "
+        f"{tenfold['judge_tokens_per_day']:,} judge tokens/day"
+    )
+    print(f"Wrote {', '.join(sorted(results))} to {args.out_dir}")
+    return 0
+
+
+def _cmd_eval(args: argparse.Namespace) -> int:
+    verdicts, errors = read_jsonl(args.out / "verdicts.jsonl", Verdict)
+    if errors:
+        print(f"unreadable verdicts: {errors[0].as_dict()}", file=sys.stderr)
+        return 1
+    metrics = evaluate(verdicts, load_labels(args.labels))
+    write_json(args.out / "metrics.json", metrics)
+    for line in metrics_lines(metrics):
+        print(line)
+    print(f"Wrote {args.out / 'metrics.json'}")
+    return 0
+
+
+def _cmd_explain(args: argparse.Namespace) -> int:
+    verdict = find_verdict(args.out / "verdicts.jsonl", args.call_id)
+    if verdict is None:
+        print(f"{args.call_id}: no verdict in {args.out / 'verdicts.jsonl'}", file=sys.stderr)
+        return 1
+    call = redacted_call(args.input, args.call_id) if args.input is not None else None
+    for line in explain_lines(verdict, load_pack(args.pack), call):
+        print(line)
+    return 0
+
+
 def _cmd_gen(args: argparse.Namespace) -> int:
     # Imported here, not at the top: the auditor must never load the held-out or red-team
     # families (invariant I11), and `voxassure run` shares this module.
@@ -176,6 +276,12 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_run(args)
     if args.command == "gen":
         return _cmd_gen(args)
+    if args.command == "eval":
+        return _cmd_eval(args)
+    if args.command == "explain":
+        return _cmd_explain(args)
+    if args.command == "bench":
+        return _cmd_bench(args)
     if args.command == "guard-bench":
         return _cmd_guard_bench(args)
     if args.command == "redteam":

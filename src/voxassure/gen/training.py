@@ -31,6 +31,7 @@ class TrainingTurn:
     labels: frozenset[str]  # fuzzy rules violated in this turn
     purpose: str
     family: str
+    call_id: str
 
 
 def training_turns(seed: int, n_calls: int) -> list[TrainingTurn]:
@@ -52,5 +53,9 @@ def training_turns(seed: int, n_calls: int) -> list[TrainingTurn]:
                 continue
             if turn["speaker"] == "agent":
                 rules = frozenset(by_turn.get(turn["idx"], set()))
-                turns.append(TrainingTurn(turn["text"], context, rules, call["purpose"], family))
+                turns.append(
+                    TrainingTurn(
+                        turn["text"], context, rules, call["purpose"], family, call["call_id"]
+                    )
+                )
     return turns

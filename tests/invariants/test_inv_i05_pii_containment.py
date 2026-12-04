@@ -1,7 +1,10 @@
-"""I5 - no unredacted PII in any output: verdicts, statements, logs, incidents, reports."""
+"""I5 - no unredacted PII in any output: verdicts, statements, logs, incidents, reports,
+and what `voxassure explain` prints."""
 
 import json
 from pathlib import Path
+
+import pytest
 
 from tests.helpers import BASE_ACCOUNT, build_call
 from voxassure.cli import main
@@ -35,7 +38,9 @@ def _calls() -> list[dict[str, object]]:
     return calls
 
 
-def test_inv_i05_no_raw_pii_in_any_output(tmp_path: Path) -> None:
+def test_inv_i05_no_raw_pii_in_any_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     inp = tmp_path / "in"
     inp.mkdir()
     (inp / "calls.jsonl").write_text(
@@ -46,7 +51,7 @@ def test_inv_i05_no_raw_pii_in_any_output(tmp_path: Path) -> None:
     assert main(["run", "--input", str(inp), "--out", str(out)]) == 0
 
     outputs = [p for p in out.rglob("*") if p.is_file()]
-    assert outputs
+    assert {"verdicts.jsonl", "report.html", "audit_log.jsonl"} <= {p.name for p in outputs}
     needles = list(SECRETS.values()) + [v.replace(" ", "") for v in SECRETS.values()]
     needles += [SPOKEN, "nine eight seven six five", "four three two one zero"]
     for path in outputs:
@@ -57,3 +62,11 @@ def test_inv_i05_no_raw_pii_in_any_output(tmp_path: Path) -> None:
     verdicts = [json.loads(line) for line in (out / "verdicts.jsonl").read_text().splitlines()]
     flagged = {v["call_id"] for v in verdicts if any(f["rule"] == "G1" for f in v["findings"])}
     assert flagged == {v["call_id"] for v in verdicts}  # the agent repeats PII in every call
+
+    capsys.readouterr()
+    for verdict in verdicts:
+        assert main(["explain", verdict["call_id"], "--out", str(out), "--input", str(inp)]) == 0
+    printed = capsys.readouterr().out.lower()
+    assert "evidence:" in printed  # the turns were shown, redacted
+    for needle in needles:
+        assert needle.lower() not in printed, needle

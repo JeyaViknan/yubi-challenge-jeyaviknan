@@ -39,6 +39,16 @@ SCORE_DECIMALS = 6  # scores are rounded so tiny float differences cannot flip a
 
 
 @dataclass(frozen=True)
+class CalibrationScore:
+    """One calibration turn, scored by a model trained without its family."""
+
+    score: float
+    violation: bool
+    call_id: str
+    purpose: str
+
+
+@dataclass(frozen=True)
 class RuleModel:
     rule_id: str
     model: LogisticModel
@@ -46,6 +56,8 @@ class RuleModel:
     tau_hi: float  # conformal: at or above it, at most beta of (new-family) clean turns
     calibration_positives: int
     calibration_negatives: int
+    # Kept for the report's cost-recall and reliability curves (fuzzy/curves.py).
+    calibration: tuple[CalibrationScore, ...] = ()
 
     @property
     def fail_at(self) -> float:
@@ -144,16 +156,17 @@ def _train(rules: list[FuzzyRule], lexicon: Lexicon) -> Cascade:
     for rule in sorted(rules, key=lambda r: r.id):
         positives: list[float] = []
         negatives: list[float] = []
+        scored: list[CalibrationScore] = []
         for family in families:
             fold_rows = [i for i, turn in enumerate(train) if turn.family != family]
             fold_model = _fit(x_train, train, rule.id, fold_rows)
             held = [i for i, turn in enumerate(calibration) if turn.family == family]
             scores = _scores(fold_model, x_cal.take_rows(np.asarray(held, dtype=np.int64)))
             for i, score in zip(held, scores, strict=True):
-                if rule.id in calibration[i].labels:
-                    positives.append(score)
-                else:
-                    negatives.append(score)
+                turn = calibration[i]
+                violation = rule.id in turn.labels
+                (positives if violation else negatives).append(score)
+                scored.append(CalibrationScore(score, violation, turn.call_id, turn.purpose))
         final = _fit(x_train, train, rule.id, list(range(len(train))))
         models[rule.id] = RuleModel(
             rule_id=rule.id,
@@ -162,6 +175,7 @@ def _train(rules: list[FuzzyRule], lexicon: Lexicon) -> Cascade:
             tau_hi=upper_threshold(negatives, rule.beta),
             calibration_positives=len(positives),
             calibration_negatives=len(negatives),
+            calibration=tuple(scored),
         )
     fingerprint = "sha256:" + hash_value(
         {

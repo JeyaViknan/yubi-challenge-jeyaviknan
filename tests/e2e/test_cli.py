@@ -35,6 +35,8 @@ def test_malformed_lines_are_reported_not_fatal(tmp_path: Path) -> None:
     statement = json.loads((out / "assurance.json").read_text(encoding="utf-8"))
     assert statement["calls_audited"] == 1
     assert statement["ingest"]["errors"] == 2
+    page = (out / "report.html").read_text(encoding="utf-8")
+    assert "No labels with this batch" in page  # unlabelled mode renders too
 
 
 def test_recorded_judge_decides_band_turns(
@@ -139,3 +141,41 @@ def test_statement_reports_the_assurance_layer(tiny_run: Path) -> None:
     assert f"{statement['audit_log']['records']} records" in lines["Audit log"]
     sample = (tiny_run / "review_sample.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(sample) == statement["unflagged"]["sampled"] == statement["verdicts"]["PASS"]
+
+
+def test_eval_rescores_a_finished_run(
+    tiny_run: Path, tiny_sample: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "verdicts.jsonl").write_bytes((tiny_run / "verdicts.jsonl").read_bytes())
+    assert main(["eval", "--out", str(out), "--labels", str(tiny_sample / "labels.jsonl")]) == 0
+    assert (out / "metrics.json").read_bytes() == (tiny_run / "metrics.json").read_bytes()
+    assert "Per-rule recall" in capsys.readouterr().out
+
+    (out / "verdicts.jsonl").write_text("not json\n", encoding="utf-8")
+    assert main(["eval", "--out", str(out), "--labels", str(tiny_sample / "labels.jsonl")]) == 1
+
+
+def test_explain_shows_findings_with_marked_evidence(
+    tiny_run: Path, tiny_sample: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    verdicts = [
+        json.loads(line)
+        for line in (tiny_run / "verdicts.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    spanned = next(v for v in verdicts if any(f["span"] for f in v["findings"]))
+    passed = next(v for v in verdicts if v["verdict"] == "PASS")
+    capsys.readouterr()
+    args = ["--out", str(tiny_run), "--input", str(tiny_sample)]
+    assert main(["explain", spanned["call_id"], *args]) == 0
+    shown = capsys.readouterr().out
+    assert shown.startswith(f"{spanned['call_id']}: {spanned['verdict']}")
+    finding = next(f for f in spanned["findings"] if f["span"])
+    assert f"{finding['rule']} {finding['outcome'].upper()}" in shown
+    assert finding["cite"] in shown
+    assert "[[" in shown
+    assert "]]" in shown
+    assert main(["explain", passed["call_id"], "--out", str(tiny_run)]) == 0
+    assert "no findings" in capsys.readouterr().out
+    assert main(["explain", "c_missing", "--out", str(tiny_run)]) == 1
