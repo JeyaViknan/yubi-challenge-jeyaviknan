@@ -1,0 +1,8 @@
+# Allow-list: the build context contains only what the image needs.
+*
+!requirements.lock
+!src/
+!policies/
+!data/sample/
+**/__pycache__
+**/*.pyc

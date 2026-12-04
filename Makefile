@@ -1,0 +1,43 @@
+# VoxAssure developer and evaluator commands.
+# `make run` is the one-command entry point: build the image, audit the sample, print the
+# assurance statement, write out/. Use INPUT=<dir> to audit your own data.
+
+PYTHON ?= .venv/bin/python
+INPUT ?=
+LOCK_FLAGS = --python-version 3.12 --universal --generate-hashes \
+             --exclude-newer 2026-10-31 --custom-compile-command "make lock"
+
+.PHONY: run run-local setup lock test test-all lint typecheck check clean
+
+run:
+	scripts/time_run.sh $(INPUT)
+
+run-local:
+	PYTHONPATH=src PYTHONHASHSEED=0 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+	$(PYTHON) -m voxassure run --input $(or $(INPUT),data/sample) --out out
+
+setup:
+	uv venv --python 3.12 .venv
+	uv pip sync --python $(PYTHON) --require-hashes requirements-dev.lock
+
+lock:
+	uv pip compile pyproject.toml $(LOCK_FLAGS) -o requirements.lock
+	uv pip compile pyproject.toml --extra dev $(LOCK_FLAGS) -o requirements-dev.lock
+
+test:
+	$(PYTHON) -m pytest -q --cov --cov-report=term --cov-fail-under=85
+
+test-all:
+	$(PYTHON) -m pytest -q -m "slow or not slow" --cov --cov-report=term
+
+lint:
+	$(PYTHON) -m ruff check src tests scripts
+	$(PYTHON) -m ruff format --check src tests scripts
+
+typecheck:
+	$(PYTHON) -m mypy
+
+check: lint typecheck test
+
+clean:
+	rm -rf out .coverage coverage.xml htmlcov
