@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 # Rules that only govern recovery calls (paragraph 454A); the rest apply to every call.
-RECOVERY_ONLY = frozenset({"R1", "R2", "R6", "R7", "R8", "R9"})
+RECOVERY_ONLY = frozenset({"R1", "R2", "R4", "R5b", "R6", "R7", "R8", "R9"})
 ALL_RULES = ("R1", "R2", "R3", "R4", "R5a", "R5b", "R6", "R7", "R8", "R9", "R10",
              "G1", "G2", "G3", "Q1")  # fmt: skip
 

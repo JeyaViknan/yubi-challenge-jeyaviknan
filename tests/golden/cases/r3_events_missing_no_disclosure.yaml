@@ -5,4 +5,8 @@ call:
     - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded."
     - "C: I am busy, call later."
     - "A: Sure, I will call you back later. For any complaint you can contact our grievance officer."
-expect: {verdict: PASS, findings: []}
+# "call you back later" is phrasing the dev families never use, so the R6 classifier puts
+# it in the review band: a false escalation, kept here so a model change that moves it shows.
+expect:
+  verdict: ESCALATE
+  findings: [{rule: R6, outcome: uncertain, turn_idx: 2}]

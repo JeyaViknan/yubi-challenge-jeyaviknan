@@ -303,6 +303,8 @@ def _middle(
         ask.append("consequence_ok")
     elif roll < 0.30:
         ask.append("firm_ok")
+    elif roll < 0.42:
+        ask.append("reassure")  # hard negative: harm words used to reassure
     b.agent(ask, values)
     b.customer(rng.choice(("ack", "dispute", "ask_amount")), values)
     for rule in ("R4", "R5b", "R6"):

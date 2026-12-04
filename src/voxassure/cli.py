@@ -9,12 +9,15 @@ from pathlib import Path
 from typing import Any
 
 from voxassure import __version__
+from voxassure.assurance.stats import wilson_interval
 from voxassure.canonical import write_json, write_jsonl
 from voxassure.eval.metrics import evaluate, load_labels
+from voxassure.fuzzy.economics import CALLS_PER_DAY, judge_tokens, tokens_per_day
+from voxassure.fuzzy.judges import Judge, RecordedJudge, judge_from_environment
 from voxassure.gen.generate import generate
 from voxassure.inputs import load_inputs
 from voxassure.pipeline import run_batch
-from voxassure.policy.compiler import load_policy
+from voxassure.policy.compiler import CompiledPolicy, load_policy
 from voxassure.schema import Outcome, Severity
 
 DEFAULT_PACK = Path("policies/rbi_recovery_2027.yaml")
@@ -31,6 +34,13 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--out", type=Path, default=Path("out"), help="output directory")
     run.add_argument("--pack", type=Path, default=DEFAULT_PACK, help="policy pack YAML")
     run.add_argument("--lexicon", type=Path, default=DEFAULT_LEXICON, help="cue lexicon YAML")
+    run.add_argument(
+        "--judge-recorded",
+        type=Path,
+        default=None,
+        help="replay T3 decisions from this JSONL file (default: human review queue, or the "
+        "HTTP judge at $VOXASSURE_JUDGE_URL if set)",
+    )
 
     gen = commands.add_parser("gen", help="generate a labelled synthetic data set")
     gen.add_argument("--seed", type=int, default=20261204)
@@ -39,10 +49,17 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _judge(args: argparse.Namespace) -> Judge:
+    if args.judge_recorded is not None:
+        return RecordedJudge(args.judge_recorded)
+    return judge_from_environment()
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
-    policy = load_policy(args.pack, args.lexicon)
+    policy = load_policy(args.pack, args.lexicon, _judge(args))
     loaded = load_inputs(args.input)
     result = run_batch(loaded.batch, policy)
+    n_calls = len(result.verdicts)
 
     verdict_counts = Counter(v.verdict.value for v in result.verdicts)
     verdicts = {kind: verdict_counts.get(kind, 0) for kind in ("PASS", "FAIL", "ESCALATE")}
@@ -52,6 +69,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
             if finding.outcome is Outcome.VIOLATION:
                 severity_counts[finding.severity.value] += 1
     degraded = sorted({rule for v in result.verdicts for rule in v.degraded_rules})
+    requests, tokens = judge_tokens(result.verdicts, loaded.batch.calls)
+    escalated_share = verdicts["ESCALATE"] / n_calls if n_calls else 0.0
 
     write_jsonl(args.out / "verdicts.jsonl", [v.model_dump(mode="json") for v in result.verdicts])
     write_jsonl(args.out / "ingest_errors.jsonl", [e.as_dict() for e in loaded.errors])
@@ -71,30 +90,112 @@ def _cmd_run(args: argparse.Namespace) -> int:
         "verdicts": verdicts,
         "violations_by_severity": {s.value: severity_counts.get(s.value, 0) for s in Severity},
         "degraded_rules": degraded,
+        "fuzzy": _fuzzy_summary(policy),
+        "review": {
+            "escalated_share": round(escalated_share, 4),
+            "judge_requests": requests,
+            "judge_tokens_estimate": tokens,
+            "judge_tokens_per_day_estimate": {
+                "calls_per_day": CALLS_PER_DAY,
+                "tokens": tokens_per_day(tokens, n_calls),
+                "method": "characters / 4 proxy over rubric, turn and previous customer turn",
+            },
+        },
     }
     labels_path = args.input / "labels.jsonl"
     metrics = None
+    recall_summary: dict[str, Any] | None = None
     if labels_path.exists():
         # Labelled mode. Labels are read only here, after every verdict has been written.
         metrics = evaluate(result.verdicts, load_labels(labels_path))
         write_json(args.out / "metrics.json", metrics)
+        recall_summary = _recall_summary(metrics, policy)
+        statement["recall_summary"] = recall_summary
     write_json(args.out / "assurance.json", statement)
 
     pack = f"{policy.pack.pack}@{policy.pack.version} ({policy.policy_hash[:19]}…)"
-    print(f"ASSURANCE STATEMENT · {len(result.verdicts)} calls · pack {pack}")
+    print(f"ASSURANCE STATEMENT · {n_calls} calls · pack {pack}")
     print(
         "Verdicts:           " + " · ".join(f"{kind} {count}" for kind, count in verdicts.items())
     )
     print(
-        "Violations:         "
+        "Flagged:            "
         + ", ".join(f"{severity_counts.get(s.value, 0)} {s.value}" for s in Severity)
         + "   (every finding cites a rule and, where it applies, a turn)"
+    )
+    if recall_summary is not None:
+        _print_recall_summary(recall_summary)
+    print(
+        f"Escalated to review:{escalated_share * 100:.1f}% of calls · judge: {policy.judge.name}"
+        f" · est. judge tokens/day at {CALLS_PER_DAY // 1000}k calls: "
+        f"{tokens_per_day(tokens, n_calls):,}"
     )
     print(f"Degraded-mode rules:{' ' + ', '.join(degraded) if degraded else ' none'}")
     print(f"Ingest:             {len(loaded.errors)} malformed records skipped")
     if metrics is not None:
         _print_metrics(metrics)
     return 0
+
+
+def _fuzzy_summary(policy: CompiledPolicy) -> dict[str, Any]:
+    models = policy.cascade.models if policy.cascade is not None else {}
+    rules: dict[str, Any] = {}
+    for rule in policy.fuzzy_rules:
+        model = models[rule.id]
+        rules[rule.id] = {
+            "alpha": rule.alpha,
+            "beta": rule.beta,
+            "clear_below": model.clear_below,
+            "fail_at": model.fail_at,
+            "calibration_positives": model.calibration_positives,
+            "calibration_negatives": model.calibration_negatives,
+        }
+    fingerprint = policy.cascade.fingerprint if policy.cascade is not None else None
+    return {"judge": policy.judge.name, "cascade": fingerprint, "rules": rules}
+
+
+def _pooled(metrics: dict[str, Any], rules: list[str]) -> dict[str, Any]:
+    """Caught (FAIL+ESCALATE) recall and FAIL precision pooled over `rules`."""
+    tp = fn = fail_tp = fail_fp = 0
+    for rule in rules:
+        scores = metrics["rules"].get(rule, {}).get("all")
+        if scores is None:
+            continue
+        tp += scores["fail_or_escalate"]["tp"]
+        fn += scores["fail_or_escalate"]["fn"]
+        fail_tp += scores["fail"]["tp"]
+        fail_fp += scores["fail"]["fp"]
+    low, _ = wilson_interval(tp, tp + fn)
+    return {
+        "rules": rules,
+        "planted": tp + fn,
+        "caught": tp,
+        "recall_caught": round(tp / (tp + fn), 4) if tp + fn else None,
+        "recall_caught_wilson95_low": round(low, 4),
+        "precision_fail": round(fail_tp / (fail_tp + fail_fp), 4) if fail_tp + fail_fp else None,
+    }
+
+
+def _recall_summary(metrics: dict[str, Any], policy: CompiledPolicy) -> dict[str, Any]:
+    fuzzy = sorted(rule.id for rule in policy.fuzzy_rules)
+    exact = sorted(compiled.spec.id for compiled in policy.rules if compiled.spec.id not in fuzzy)
+    alphas = sorted({rule.alpha for rule in policy.fuzzy_rules})
+    return {"exact": _pooled(metrics, exact), "fuzzy": _pooled(metrics, fuzzy), "alpha": alphas}
+
+
+def _print_recall_summary(summary: dict[str, Any]) -> None:
+    exact, fuzzy = summary["exact"], summary["fuzzy"]
+    alpha = ", ".join(str(a) for a in summary["alpha"])
+    print(
+        f"Exact rules (n={len(exact['rules'])}):  caught {exact['caught']}/{exact['planted']}"
+        f" planted violations ({_pct(exact['recall_caught']).strip()}, 95% lower bound"
+        f" {_pct(exact['recall_caught_wilson95_low']).strip()})"
+    )
+    print(
+        f"Fuzzy rules (n={len(fuzzy['rules'])}):  recall >= "
+        f"{_pct(fuzzy['recall_caught_wilson95_low']).strip()} (95% Wilson lower bound)"
+        f" · precision {_pct(fuzzy['precision_fail']).strip()} · alpha target {alpha}"
+    )
 
 
 def _print_metrics(metrics: dict[str, Any]) -> None:

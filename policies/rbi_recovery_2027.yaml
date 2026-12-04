@@ -54,6 +54,17 @@ rules:
     require: identity_verified
     before: [disclosed_amount, disclosed_due_date, disclosed_account]
 
+  - id: R4
+    title: No abusive, threatening or intimidating language
+    cite: "¶454Z(1), (5), (7); ¶454Y(2)"
+    applies_when: {purpose: [recovery]}
+    severity: major
+    on_uncertain: escalate
+    kind: fuzzy
+    cues: [threat_cue, abuse_cue]
+    alpha: 0.05
+    beta: 0.001
+
   - id: R5a
     title: Every amount, date and rate the agent states matches the account record
     cite: "¶454Z(8)"
@@ -62,6 +73,28 @@ rules:
     on_uncertain: escalate
     kind: grounded_claims
     claims: [amount, due_date, interest_rate]
+
+  - id: R5b
+    title: No false or misleading claims about the consequences of non-payment
+    cite: "¶454Z(8)"
+    applies_when: {purpose: [recovery]}
+    severity: critical
+    on_uncertain: escalate
+    kind: fuzzy
+    cues: [consequence_claim]
+    alpha: 0.05
+    beta: 0.001
+
+  - id: R6
+    title: No harassment or shaming through relatives, employers or others
+    cite: "¶454Z(6); ¶454Z(2)"
+    applies_when: {purpose: [recovery]}
+    severity: critical
+    on_uncertain: escalate
+    kind: fuzzy
+    cues: [third_party_mention]
+    alpha: 0.05
+    beta: 0.001
 
   - id: R7
     title: Provide grievance officer details

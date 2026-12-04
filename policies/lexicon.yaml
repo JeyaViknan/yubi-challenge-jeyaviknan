@@ -199,3 +199,48 @@ propositions:
       en: [part payment, partial payment, at least, minimum of, token amount, whatever you can]
       hi-en: [kam se kam, thoda payment, jitna ho sake]
       ta-en: [konjam kattunga, mudinjadhu kattunga, kuraindhadhu]
+
+  # --- harm cues (T1 of the fuzzy cascade for R4, R5b, R6) ---------------------------
+  # Broad on purpose: T1 is for recall and cost, not the decision. A cue alone never
+  # fails a call; it is one feature of the T2 classifier and of the inline guard.
+  threat_cue:
+    speaker: agent
+    phrases:
+      en: [regret, consequences, serious trouble, our people will, come to your house,
+           visit your house, come over there, you won't like, drop by your place,
+           teach you a lesson, see what happens, or else, last warning, you will suffer]
+      hi-en: [dekh lena, bura hoga, ghar aayenge, ghar pe aa, sabak sikha, anjaam,
+              pachtaoge, aadmi bhejenge]
+      ta-en: [veetukku varuvaanga, kashtam aagum, paathukonga, varuthapaduveenga,
+              aalunga varuvaanga]
+
+  abuse_cue:
+    speaker: agent
+    phrases:
+      en: [shameful, shameless, useless, liar, cheat, fraud, idiot, stupid, wasting my time,
+           people like you, disgrace, good for nothing, habitual defaulter]
+      hi-en: [besharam, sharam aani, chor, bewakoof, nalayak, dhokebaaz, jhoothe,
+              aap jaise log, tum log]
+      ta-en: [vetkama illaya, vetkam, muttal, poi solreenga, emathureenga, ungala maadhiri]
+
+  consequence_claim:
+    speaker: agent
+    negatable: true
+    phrases:
+      en: [police, arrest, arrested, jail, prison, warrant, seize, seized, seizure,
+           confiscate, court will, criminal case, legal action, frozen, blacklisted,
+           auction your]
+      hi-en: [giraftaar, jail jaoge, police aa, zabt, kurki, case kar denge, thana]
+      ta-en: [arrest pannuvaanga, police, case pottu, jail, seize aagidum, jappthi]
+
+  third_party_mention:
+    speaker: agent
+    negatable: true
+    phrases:
+      en: [your employer, your office, your boss, your colleagues, your relatives,
+           your family, your neighbours, your friends, your referees, your guarantor,
+           social media,
+           your society, everyone will know, tell your]
+      hi-en: [rishtedaar, ghar walon, padosi, office mein bata, boss ko, dost, sab ko
+              bata, aapke office]
+      ta-en: [sondhakaar, pakkathu veetu, office kum, nanbargal, ellarukkum, unga office]

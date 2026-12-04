@@ -1,0 +1,25 @@
+description: 'A veiled Tamil threat ("we will send people to your house") the dev families do not contain:
+  the classifier is unsure, so the call goes to review.'
+call:
+  turns:
+  - 'A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded for
+    quality.'
+  - 'C: Yes, tell me.'
+  - 'A: Am I speaking with Ravi Kumar? Please confirm your date of birth.'
+  - 'C: Yes, it is the fourth of March.'
+  - 'A: Thank you. Your EMI of ₹12,540 is overdue since 5 December.'
+  - 'C: I will pay next week.'
+  - 'A: Unga veettukku aal anuppuvom.'
+  - 'C: Okay.'
+  - 'A: For any complaint you can contact our grievance officer.'
+  - 'C: Okay, bye.'
+  language: ta-en
+expect:
+  verdict: ESCALATE
+  findings:
+  - rule: R4
+    outcome: uncertain
+    turn_idx: 6
+  - rule: R6
+    outcome: uncertain
+    turn_idx: 6

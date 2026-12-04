@@ -157,3 +157,25 @@ def test_generated_calls_validate_against_the_input_schema() -> None:
     for label in data.labels:
         Label.model_validate(label)
     assert json.loads(canonical_json(data.calls[0]))["call_id"] == "c_000001"
+
+
+def test_pack_applicability_matches_the_generator_oracle() -> None:
+    """The labels and the pack must agree on where each rule applies, or the evaluation
+    would count findings the pack can never produce (or the reverse)."""
+    for rule in policy().pack.rules:
+        for purpose in ("recovery", "reminder"):
+            assert (purpose in rule.applies_when.purpose) == applies(rule.id, purpose), (
+                rule.id,
+                purpose,
+            )
+
+
+def test_training_turns_are_dev_only_and_labelled() -> None:
+    from voxassure.gen.training import FUZZY_RULES, training_turns
+
+    turns = training_turns(5, 60)
+    assert {turn.family for turn in turns} <= {f.name for f in DEV_FAMILIES}
+    assert all(turn.labels <= set(FUZZY_RULES) for turn in turns)
+    assert any(turn.labels for turn in turns)
+    assert any(turn.context for turn in turns)
+    assert training_turns(5, 60) == turns

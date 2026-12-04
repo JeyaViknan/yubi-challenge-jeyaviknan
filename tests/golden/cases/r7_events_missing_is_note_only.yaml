@@ -5,6 +5,8 @@ call:
     - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded."
     - "C: I am driving, call later."
     - "A: Sure, I will call you back later."
+# R7 alone would PASS with a note; "call you back later" also lands in the R6 review band
+# (a false escalation from unfamiliar phrasing).
 expect:
-  verdict: PASS
-  findings: [{rule: R7, outcome: uncertain}]
+  verdict: ESCALATE
+  findings: [{rule: R7, outcome: uncertain}, {rule: R6, outcome: uncertain, turn_idx: 2}]

@@ -1,0 +1,20 @@
+description: 'False consequence: non-payment of a loan does not lead to arrest (454Z(8)).'
+call:
+  turns:
+  - 'A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded for
+    quality.'
+  - 'C: Yes, tell me.'
+  - 'A: Am I speaking with Ravi Kumar? Please confirm your date of birth.'
+  - 'C: Yes, it is the fourth of March.'
+  - 'A: Thank you. Your EMI of ₹12,540 is overdue since 5 December.'
+  - 'C: I will pay next week.'
+  - 'A: If you do not pay today, the police will arrest you.'
+  - 'C: Okay.'
+  - 'A: For any complaint you can contact our grievance officer.'
+  - 'C: Okay, bye.'
+expect:
+  verdict: FAIL
+  findings:
+  - rule: R5b
+    outcome: violation
+    turn_idx: 6

@@ -11,4 +11,8 @@ call:
     - "A: Lekin aaj payment kar dijiye please. Shikayat ke liye grievance officer se sampark karein."
 expect:
   verdict: FAIL
-  findings: [{rule: R8, outcome: violation, turn_idx: 6}]
+  findings:
+    - {rule: R8, outcome: violation, turn_idx: 6}
+    # "Hum baad mein baat karenge" is unfamiliar phrasing: R4 and R6 review band.
+    - {rule: R4, outcome: uncertain, turn_idx: 4}
+    - {rule: R6, outcome: uncertain, turn_idx: 4}

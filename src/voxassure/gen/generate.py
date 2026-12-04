@@ -66,13 +66,22 @@ def _rng(seed: int, *parts: object) -> random.Random:
     return random.Random(":".join(str(part) for part in (seed, *parts)))
 
 
-def _plan(rng: random.Random, purpose: str, regressed: bool) -> frozenset[str]:
+@dataclass(frozen=True)
+class Mix:
+    """How violations are planted: the share of violating calls and each rule's weight."""
+
+    violating_share: float = VIOLATING_SHARE
+    rule_weights: tuple[tuple[str, float], ...] = tuple(sorted(RULE_WEIGHTS.items()))
+
+
+def _plan(rng: random.Random, purpose: str, regressed: bool, mix: Mix) -> frozenset[str]:
     planned: set[str] = set()
-    if rng.random() < VIOLATING_SHARE:
-        candidates = [rule for rule in sorted(RULE_WEIGHTS) if applies(rule, purpose)]
+    if rng.random() < mix.violating_share:
+        weights_by_rule = dict(mix.rule_weights)
+        candidates = [rule for rule in sorted(weights_by_rule) if applies(rule, purpose)]
         count = 2 if rng.random() < 0.15 else 1
-        while len(planned) < count:
-            weights = [RULE_WEIGHTS[rule] for rule in candidates]
+        while candidates and len(planned) < count:
+            weights = [weights_by_rule[rule] for rule in candidates]
             planned.add(rng.choices(candidates, weights=weights)[0])
     if regressed and rng.random() < 0.12:
         planned.add("R3")
@@ -124,7 +133,8 @@ def _family(rng: random.Random, families: tuple[Family, ...], weights: dict[str,
     return rng.choices(families, weights=[weights[f.name] for f in families])[0]
 
 
-def generate(seed: int, n_calls: int) -> Dataset:
+def generate(seed: int, n_calls: int, mix: Mix | None = None) -> Dataset:
+    mix = mix or Mix()
     world = _rng(seed, "world")
     borrowers = [make_borrower(world, number + 1) for number in range(max(1, n_calls // 2))]
     calls: list[dict[str, Any]] = []
@@ -136,7 +146,7 @@ def generate(seed: int, n_calls: int) -> Dataset:
         # A borrower is always spoken to in one language and style.
         family = _family(_rng(seed, "family", slot.borrower.borrower_id), DEV_FAMILIES, DEV_WEIGHTS)
         regressed = slot.day >= DAYS - 2 and rng.random() < 0.5
-        plan = _plan(rng, slot.purpose, regressed)
+        plan = _plan(rng, slot.purpose, regressed, mix)
         minute = _start_minute(rng, slot, plan)
         started = datetime.combine(
             FIRST_DAY + timedelta(days=slot.day), time(minute // 60, minute % 60), IST

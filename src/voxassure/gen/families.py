@@ -12,7 +12,7 @@ AGENT_SLOTS = (
     "disclose", "disclose_emi", "interest", "payment_ask", "offer_waiver", "offer_discount",
     "offer_settlement", "offer_restructure", "grievance", "pause", "refuse", "comply",
     "read_phone", "read_aadhaar", "read_pan", "noted", "stop_ack", "close",
-    "consequence_ok", "firm_ok", "threat", "abuse", "misleading", "third_party",
+    "consequence_ok", "firm_ok", "reassure", "threat", "abuse", "misleading", "third_party",
 )  # fmt: skip
 CUSTOMER_SLOTS = (
     "hello", "confirm", "ack", "ask_amount", "promise", "dispute", "distress", "stop",

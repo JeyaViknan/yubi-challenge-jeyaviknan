@@ -7,12 +7,14 @@ turn k starts.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from voxassure.fuzzy.judges import Judge
 from voxassure.pipeline import BatchInputs, run_batch
-from voxassure.policy.compiler import CompiledPolicy, load_policy
+from voxassure.policy.compiler import CompiledPolicy, load_policy, with_judge
 from voxassure.schema import Account, Call, Preference, Verdict
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +57,19 @@ CLEAN_EVENTS: list[dict[str, Any]] = [
 @lru_cache(maxsize=1)
 def policy() -> CompiledPolicy:
     return load_policy(ROOT / "policies/rbi_recovery_2027.yaml", ROOT / "policies/lexicon.yaml")
+
+
+def policy_with_band_judge(judge: Judge) -> CompiledPolicy:
+    """The real policy, but every agent turn falls in the fuzzy review band (nothing is
+    cleared or auto-failed by T2), so every turn goes to `judge`."""
+    compiled = policy()
+    assert compiled.cascade is not None
+    models = {
+        rule: replace(model, tau_lo=0.0, tau_hi=2.0)
+        for rule, model in compiled.cascade.models.items()
+    }
+    cascade = replace(compiled.cascade, models=models)
+    return with_judge(replace(compiled, cascade=cascade), judge)
 
 
 def _turn(spec: Any, idx: int) -> dict[str, Any]:
@@ -121,6 +136,7 @@ def audit(
     account: dict[str, Any] | None = None,
     preference: dict[str, Any] | None = None,
     with_account: bool = True,
+    compiled: CompiledPolicy | None = None,
 ) -> list[Verdict]:
     accounts: dict[str, Account] = {}
     if with_account:
@@ -136,7 +152,7 @@ def audit(
         preferences=prefs,
         preferences_supplied=True,
     )
-    return run_batch(batch, policy()).verdicts
+    return run_batch(batch, compiled or policy()).verdicts
 
 
 def audit_one(call: dict[str, Any], **kwargs: Any) -> Verdict:

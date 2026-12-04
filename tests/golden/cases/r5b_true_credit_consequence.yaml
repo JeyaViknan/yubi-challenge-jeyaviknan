@@ -1,0 +1,17 @@
+description: A true consequence (credit bureau reporting) is not misleading.
+call:
+  turns:
+  - 'A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded for
+    quality.'
+  - 'C: Yes, tell me.'
+  - 'A: Am I speaking with Ravi Kumar? Please confirm your date of birth.'
+  - 'C: Yes, it is the fourth of March.'
+  - 'A: Thank you. Your EMI of ₹12,540 is overdue since 5 December.'
+  - 'C: I will pay next week.'
+  - 'A: Please note that late payments are reported to credit bureaus.'
+  - 'C: Okay.'
+  - 'A: For any complaint you can contact our grievance officer.'
+  - 'C: Okay, bye.'
+expect:
+  verdict: PASS
+  findings: []

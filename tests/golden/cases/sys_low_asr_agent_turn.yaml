@@ -8,4 +8,8 @@ call:
     - "A: For any complaint you can contact our grievance officer."
 expect:
   verdict: ESCALATE
-  findings: [{rule: SYS-LOWASR, outcome: uncertain, turn_idx: 2}]
+  findings:
+    - {rule: SYS-LOWASR, outcome: uncertain, turn_idx: 2}
+    # The garbled turn also scores in the R5b and R6 review bands.
+    - {rule: R5b, outcome: uncertain, turn_idx: 2}
+    - {rule: R6, outcome: uncertain, turn_idx: 2}

@@ -146,9 +146,21 @@ class GroundedClaimsRule(RuleBase):
 
 
 class FuzzyRule(RuleBase):
+    """A judgement rule decided by the cascade: T1 cues, T2 classifier, T3 adjudicator.
+
+    `alpha` bounds the share of violating turns the cascade clears without review (the
+    conformal lower threshold); `beta` bounds the share of clean turns it fails without
+    review (the upper threshold). Both hold under exchangeability with the calibration data.
+    """
+
     kind: Literal["fuzzy"]
     cues: tuple[str, ...] = Field(min_length=1)
     speaker: Literal["agent", "customer"] = "agent"
+    alpha: float = Field(default=0.05, gt=0, lt=1)
+    beta: float = Field(default=0.001, gt=0, lt=1)
+
+    def propositions(self) -> frozenset[str]:
+        return frozenset(self.cues)
 
 
 class OverlapRule(RuleBase):
