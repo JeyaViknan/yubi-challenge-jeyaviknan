@@ -193,7 +193,7 @@ details[open] > summary .chev { transform: rotate(45deg); }
 .more-body .table-wrap { border: 1px solid var(--line); border-radius: var(--r); }
 
 /* tables */
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; position: relative; } /* keeps .sr labels inside the scroll box */
 table.data { width: 100%; border-collapse: collapse; }
 .data th, .data td { padding: 8px 12px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); }
 .data thead th { font-size: 12px; font-weight: 600; color: var(--text-3); white-space: nowrap; background: var(--surface-2); }

@@ -11,6 +11,7 @@ from voxassure.pipeline import BatchInputs, run_batch
 from voxassure.report import explorer
 from voxassure.report.explorer import call_data, segments
 from voxassure.report.html import ReportInputs
+from voxassure.report.static import CSS
 from voxassure.report.svg import nice_ticks
 from voxassure.schema import Call, Outcome, Severity, Verdict, VerdictKind
 
@@ -251,3 +252,12 @@ def test_events_read_as_plain_notes() -> None:
     call = Call.model_validate(build_call(events=events))
     notes = [event["x"] for event in call_data(audit_one(build_call()), call)["ev"]]
     assert notes == ["Tool call · verify identity · success", "SMS sent"]
+
+
+def test_scrolling_tables_keep_their_screen_reader_labels_inside() -> None:
+    """`.sr` labels are absolutely positioned; without a positioned scroll box they escape
+    it and widen the whole page on narrow windows."""
+    rule = re.search(r"^\.table-wrap \{([^}]*)\}", CSS, flags=re.MULTILINE)
+    assert rule is not None
+    assert "overflow-x: auto" in rule.group(1)
+    assert "position: relative" in rule.group(1)
