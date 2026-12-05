@@ -1,8 +1,9 @@
 """The Overview page: can Argus be trusted, how bad is it, and where to look first.
 
-Order is deliberate. The health statement comes first because every number under it
-depends on Argus working. Then the key figures (each opens the calls behind it) and the
-verdict split. Then a ranked table of what needs attention next to the audit's health
+Order is deliberate. A failed or skipped self-check comes first because every number
+under it depends on Argus working; a passing audit says so quietly in the Audit health
+panel instead. Then the key figures (each opens the calls behind it) and the verdict
+split. Then a ranked table of what needs attention next to the audit's health
 and its trend within the period, and last how reliably Argus catches violations.
 """
 
@@ -64,7 +65,7 @@ def overview_page(r: ReportInputs) -> str:
             "and whether Argus itself can be trusted. Every figure opens the calls behind it.",
             f"Audit · {audit_crumb(r)}",
         )
-        + status_banner(r, compact=True)
+        + ("" if r.statement["health"] == "HEALTHY" else status_banner(r, compact=True))
         + _figures(r)
         + '<div class="grid-main"><div class="col">'
         + _attention(r)
@@ -286,10 +287,12 @@ def _health(r: ReportInputs) -> str:
             f'{dot(check.kind, STATUS[check.kind])}<span class="h-title">{escape(check.title)}'
             f'</span><span class="h-result">{check.result}</span></a></li>'
         )
+    passed = r.statement["health"] == "HEALTHY"
     return panel(
         "Audit health",
         f'<ul class="health-list">{"".join(items)}</ul>',
         pid="health-title",
+        actions=chip("ok", "Self-checks passed") if passed else "",
         flush=True,
     )
 

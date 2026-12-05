@@ -107,6 +107,7 @@ def test_strict_exits_3_when_the_auditor_misses_a_canary(tmp_path: Path) -> None
     assert line.endswith("→ AUDITOR DEGRADED · missed: R3")
     page = (tmp_path / "strict" / "report.html").read_text(encoding="utf-8")
     assert 'class="side-health bad"' in page  # a failed self-check stays in view everywhere
+    assert page.count('<div class="banner bad"') == 2  # Overview and Integrity open with it
     assert run(RunOptions(inp, tmp_path / "lenient"), broken).exit_code == 0
     assert main(["run", "--input", str(inp), "--out", str(tmp_path / "ok"), "--strict"]) == 0
 

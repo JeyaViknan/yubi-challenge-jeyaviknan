@@ -190,8 +190,8 @@ def test_a_passing_audit_shows_no_standing_health_notice(tiny_run: Path) -> None
     page = _page(tiny_run)
     assert 'data-health="HEALTHY"' in page
     assert 'class="side-health' not in page  # the sidebar notice is for failures only
-    integrity = page[page.index('data-page="integrity"') :]
-    assert '<div class="banner' not in integrity[: integrity.index('class="kpis"')]
+    assert '<div class="banner' not in page  # neither Overview nor Integrity opens with one
+    assert "Self-checks passed" in page  # said once, beside the checks on Overview
 
 
 def test_drift_rows_put_the_alarm_first_on_a_shared_scale() -> None:
