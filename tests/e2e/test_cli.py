@@ -31,12 +31,15 @@ def test_malformed_lines_are_reported_not_fatal(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     out = tmp_path / "out"
-    assert main(["run", "--input", str(inp), "--out", str(out)]) == 0
+    none = tmp_path / "none.validation.json"
+    assert main(["run", "--input", str(inp), "--out", str(out), "--validation", str(none)]) == 0
     statement = json.loads((out / "assurance.json").read_text(encoding="utf-8"))
     assert statement["calls_audited"] == 1
     assert statement["ingest"]["errors"] == 2
+    assert statement["validation"] == {"status": "missing", "path": none.as_posix()}
     page = (out / "report.html").read_text(encoding="utf-8")
     assert "Not measured on this batch" in page  # unlabelled mode renders too
+    assert 'class="src-tag"' not in page
 
 
 def test_recorded_judge_decides_band_turns(
@@ -179,3 +182,85 @@ def test_explain_shows_findings_with_marked_evidence(
     assert main(["explain", passed["call_id"], "--out", str(tiny_run)]) == 0
     assert "no findings" in capsys.readouterr().out
     assert main(["explain", "c_missing", "--out", str(tiny_run)]) == 1
+
+
+def _labelled_subset(source: Path, folder: Path, n_calls: int) -> Path:
+    folder.mkdir()
+    lines = (source / "calls.jsonl").read_text(encoding="utf-8").splitlines()[:n_calls]
+    ids = {json.loads(line)["call_id"] for line in lines}
+    labels = [
+        line
+        for line in (source / "labels.jsonl").read_text(encoding="utf-8").splitlines()
+        if json.loads(line)["call_id"] in ids
+    ]
+    (folder / "calls.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (folder / "labels.jsonl").write_text("\n".join(labels) + "\n", encoding="utf-8")
+    for name in ("accounts.jsonl", "preferences.jsonl"):
+        (folder / name).write_bytes((source / name).read_bytes())
+    return folder
+
+
+def test_validate_writes_the_profile_an_unlabelled_run_shows(
+    tiny_sample: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    labelled = _labelled_subset(tiny_sample, tmp_path / "labelled", 20)
+    profile = tmp_path / "pack.validation.json"
+    args = ["--out", str(profile), "--work", str(tmp_path / "work")]
+    assert main(["validate", "--input", str(labelled), *args]) == 0
+    assert "Validation profile for sha256:" in capsys.readouterr().out
+    written = json.loads(profile.read_text(encoding="utf-8"))
+    assert written["data"]["calls"] == 20
+
+    out = tmp_path / "out"
+    unlabelled = _one_call_input(tmp_path / "in")
+    assert main(["run", "--input", str(unlabelled), "--out", str(out),
+                 "--validation", str(profile)]) == 0  # fmt: skip
+    printed = capsys.readouterr().out
+    statement = json.loads((out / "assurance.json").read_text(encoding="utf-8"))
+    assert statement["validation"]["status"] == "matched"
+    assert statement["validation"]["calls"] == 20
+    assert "Validation:         20 labelled calls" in printed
+    page = (out / "report.html").read_text(encoding="utf-8")
+    assert 'class="src-tag"' in page
+    assert "The policy's validation run" in page
+    assert "Coverage and precision come from the validation run" in page
+    assert "Not measured on this batch" not in page
+
+
+def test_validate_refuses_input_without_labels(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    unlabelled = _one_call_input(tmp_path / "in")
+    assert main(["validate", "--input", str(unlabelled), "--out", str(tmp_path / "p.json")]) == 2
+    assert "validation needs labelled calls" in capsys.readouterr().out
+    assert not (tmp_path / "p.json").exists()
+
+
+def test_a_profile_from_another_policy_is_not_shown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from voxassure.assurance.validation import profile_path
+    from voxassure.cli import DEFAULT_PACK
+
+    profile = json.loads(profile_path(DEFAULT_PACK).read_text(encoding="utf-8"))
+    profile["policy_hash"] = "sha256:" + "0" * 64
+    stale = tmp_path / "stale.validation.json"
+    stale.write_text(json.dumps(profile), encoding="utf-8")
+    out = tmp_path / "out"
+    unlabelled = _one_call_input(tmp_path / "in")
+    assert main(["run", "--input", str(unlabelled), "--out", str(out),
+                 "--validation", str(stale)]) == 0  # fmt: skip
+    assert "re-run: voxassure validate" in capsys.readouterr().out
+    statement = json.loads((out / "assurance.json").read_text(encoding="utf-8"))
+    assert statement["validation"]["status"] == "stale"
+    page = (out / "report.html").read_text(encoding="utf-8")
+    assert "measured under another policy" in page
+    assert 'class="src-tag"' not in page
+
+
+def test_labelled_run_shows_its_own_labels_untagged(tiny_run: Path) -> None:
+    statement = json.loads((tiny_run / "assurance.json").read_text(encoding="utf-8"))
+    assert "validation" not in statement
+    page = (tiny_run / "report.html").read_text(encoding="utf-8")
+    assert "This batch's labels" in page
+    assert 'class="src-tag"' not in page

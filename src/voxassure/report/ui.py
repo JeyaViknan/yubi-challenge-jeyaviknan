@@ -90,12 +90,15 @@ def page_head(page: str, title: str, desc: str, crumb: str, aside: str = "") -> 
     )
 
 
-def kpi(label: str, value: str, sub: str = "", href: str = "", tone: str = "") -> str:
-    """One key figure. With `href` the whole cell is a link to the matching view."""
+def kpi(
+    label: str, value: str, sub: str = "", href: str = "", tone: str = "", tag: str = ""
+) -> str:
+    """One key figure. With `href` the whole cell is a link to the matching view; `tag` is
+    a small marker beside the value (e.g. where the number was measured)."""
     marker = dot(tone) if tone else ""
     inner = (
         f'<span class="kpi-label">{marker}{escape(label)}</span>'
-        f'<span class="kpi-value">{escape(value)}</span>'
+        f'<span class="kpi-value">{escape(value)}{tag}</span>'
         + (f'<span class="kpi-sub">{sub}</span>' if sub else "")
     )
     if href:
@@ -120,8 +123,10 @@ def panel(
     foot: str = "",
     flush: bool = False,
     cls: str = "",
+    tag: str = "",
 ) -> str:
-    """A titled region. `flush` drops the body padding for tables that run edge to edge."""
+    """A titled region. `flush` drops the body padding for tables that run edge to edge;
+    `tag` is trusted HTML (a source tag) placed after the escaped title."""
     heading_id = f' id="{pid}"' if pid else ""
     labelled = f' aria-labelledby="{pid}"' if pid else ""
     sub_html = f'<p class="panel-sub">{sub}</p>' if sub else ""
@@ -130,7 +135,7 @@ def panel(
     body_cls = "panel-body flush" if flush else "panel-body"
     return (
         f'<section class="panel {cls}"{labelled}><div class="panel-head"><div>'
-        f'<h2 class="panel-title"{heading_id}>{escape(title)}</h2>{sub_html}</div>'
+        f'<h2 class="panel-title"{heading_id}>{escape(title)}{tag}</h2>{sub_html}</div>'
         f'{actions_html}</div><div class="{body_cls}">{body}</div>{foot_html}</section>'
     )
 
@@ -196,6 +201,18 @@ def table(
 
 def empty(title: str, text: str) -> str:
     return f'<div class="empty"><p class="empty-title">{escape(title)}</p><p>{text}</p></div>'
+
+
+VALIDATED_TIP = "Measured when this exact policy was validated on labelled calls, not on this batch"
+
+
+def validated_tag(on: bool = True) -> str:
+    """Marks a number that comes from the policy's validation run, not this batch."""
+    if not on:
+        return ""
+    return (
+        f'<span class="sr">, </span><span class="src-tag" title="{VALIDATED_TIP}">Validated</span>'
+    )
 
 
 def bar(value: float, kind: str = "accent", low: float | None = None) -> str:

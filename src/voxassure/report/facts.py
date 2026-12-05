@@ -214,6 +214,54 @@ def review_reasons(r: ReportInputs) -> list[tuple[RuleInfo, int]]:
 
 
 @dataclass(frozen=True)
+class Quality:
+    """Labelled detection quality and where it was measured: on this batch's labels, or
+    (unlabelled runs) on the policy's validation run under the same policy hash."""
+
+    source: str  # "batch" | "validation"
+    rules: dict[str, Any]  # rule -> split -> scores, as in metrics.json
+    recall_summary: dict[str, Any] | None
+    unevaluated: list[str]
+    calls: int  # labelled calls behind the numbers
+    calls_by_split: dict[str, int]
+
+    @property
+    def validated(self) -> bool:
+        return self.source == "validation"
+
+
+def quality(r: ReportInputs) -> Quality | None:
+    if r.metrics is not None:
+        return Quality(
+            "batch",
+            r.metrics["rules"],
+            r.statement.get("recall_summary"),
+            list(r.metrics.get("unevaluated_rules") or []),
+            int(r.metrics.get("calls_scored", 0)),
+            _calls_by_split(r.metrics),
+        )
+    check = r.validation
+    if check is None or check.profile is None:
+        return None
+    profile = check.profile
+    return Quality(
+        "validation",
+        profile["rules"],
+        profile["recall_summary"],
+        list(profile.get("unevaluated_rules") or []),
+        int(profile["data"]["calls"]),
+        {str(k): int(v) for k, v in profile["data"].get("calls_by_split", {}).items()},
+    )
+
+
+def _calls_by_split(metrics: dict[str, Any]) -> dict[str, int]:
+    counts: Counter[str] = Counter()
+    for family in (metrics.get("by_family") or {}).values():
+        counts[family["split"]] += family["calls"]
+    return dict(counts)
+
+
+@dataclass(frozen=True)
 class SplitCatch:
     split: str
     caught: int
@@ -226,11 +274,10 @@ class SplitCatch:
 
 
 def split_catch(
-    statement: dict[str, Any], layers: tuple[str, ...] = ("exact", "fuzzy")
+    summary: dict[str, Any] | None, layers: tuple[str, ...] = ("exact", "fuzzy")
 ) -> list[SplitCatch]:
     """Caught (FAIL or ESCALATE) over planted violations per data split, pooled over the
-    given rule layers, from the statement's recall summary."""
-    summary = statement.get("recall_summary")
+    given rule layers, from a recall summary (the statement's, or a validation profile's)."""
     if not summary:
         return []
     out = []

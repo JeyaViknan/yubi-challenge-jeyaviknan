@@ -3,7 +3,8 @@
     load inputs → inject canaries (blind) → audit (pipeline) → split canaries out →
     assurance layer (canary health, review sample and bound, drift, self-checks) →
     incidents, audit log, statement, report.html; labels are read last, only in
-    labelled mode.
+    labelled mode. Without labels, the policy's validation profile (if its hash matches)
+    stands in for recall, marked as validation results in the report.
 
 The auditor proper is `pipeline.run_batch`; everything around it is the assurance
 layer and never changes a verdict (I11, I12).
@@ -27,6 +28,7 @@ from voxassure.assurance.sampling import (
     sampling_bound,
 )
 from voxassure.assurance.selfcheck import invariant_breaches
+from voxassure.assurance.validation import ProfileCheck, load_profile
 from voxassure.auditlog import write_log
 from voxassure.canonical import canonical_json, sha256_hex, write_json, write_jsonl
 from voxassure.eval.metrics import evaluate, load_labels
@@ -51,6 +53,7 @@ class RunOptions:
     canaries: bool = True
     canary_salt: str = DEMO_SALT
     strict: bool = False
+    validation: Path | None = None  # profile used when the input has no labels
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,12 @@ class RunOutcome:
     metrics: dict[str, Any] | None
     exit_code: int
     calls: dict[str, Call] = field(default_factory=dict)  # business calls, PII redacted
+
+
+def labels_path(folder: Path) -> Path:
+    """Where a labelled input keeps its labels. Only this module opens them, and only after
+    the verdicts are written."""
+    return folder / "labels.jsonl"
 
 
 def run(options: RunOptions, policy: CompiledPolicy) -> RunOutcome:
@@ -102,21 +111,28 @@ def run(options: RunOptions, policy: CompiledPolicy) -> RunOutcome:
     statement["health"] = auditor_health(canaries, breaches)
 
     metrics = None
-    labels_path = options.input / "labels.jsonl"
-    if labels_path.exists():
+    labelled = labels_path(options.input)
+    if labelled.exists():
         # Labelled mode. Labels are read only here, after every verdict has been written.
-        labels = load_labels(labels_path)
+        labels = load_labels(labelled)
         metrics = evaluate(verdicts, labels)
         write_json(out / "metrics.json", metrics)
         statement["recall_summary"] = recall_summary(metrics, policy)
         statement["unflagged"]["bound"] = sampling_bound(sample, labels)
+    validation: ProfileCheck | None = None
+    if metrics is None and options.validation is not None:
+        # Unlabelled mode: recall comes from the policy's validation run, if it matches.
+        validation = load_profile(options.validation, policy.policy_hash)
+        statement["validation"] = validation.summary()
 
     records = _log_records(verdicts, verdict_records, canaries, statement, policy, batch_hash)
     head = write_log(out / "audit_log.jsonl", records)
     statement["audit_log"] = {"records": len(records), "head": head}
     write_json(out / "assurance.json", statement)
     review_ids = frozenset(v.call_id for v in sample)
-    report = ReportInputs(statement, metrics, verdicts, redacted, policy, canaries, review_ids)
+    report = ReportInputs(
+        statement, metrics, verdicts, redacted, policy, canaries, review_ids, validation
+    )
     write_report(out / "report.html", report)
     exit_code = EXIT_DEGRADED if options.strict and statement["health"] == "DEGRADED" else 0
     return RunOutcome(statement, metrics, exit_code, redacted)

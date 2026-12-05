@@ -19,8 +19,10 @@ from voxassure.report.facts import (
     SPLIT_LABELS,
     RuleActivity,
     audit_crumb,
+    quality,
     rule_activity,
 )
+from voxassure.report.sources import rules_source_note
 from voxassure.report.ui import (
     about,
     bar,
@@ -35,6 +37,7 @@ from voxassure.report.ui import (
     pct,
     route,
     share,
+    validated_tag,
 )
 from voxassure.schema import Finding, Outcome, Verdict
 
@@ -47,10 +50,14 @@ EXAMPLES = 4
 QUOTE_CHARS = 220
 
 
+def _scores(r: ReportInputs) -> dict[str, Any]:
+    """Per-rule labelled scores: this batch's, or the policy's validation run's."""
+    q = quality(r)
+    return q.rules if q is not None else {}
+
+
 def _splits(r: ReportInputs) -> list[str]:
-    if r.metrics is None:
-        return []
-    present = {split for scores in r.metrics["rules"].values() for split in scores}
+    present = {split for scores in _scores(r).values() for split in scores}
     return [split for split in SPLITS if split in present]
 
 
@@ -77,7 +84,7 @@ def _metric_cells(r: ReportInputs, rule: str) -> tuple[str, str]:
     if not splits:
         na = '<span class="na" title="needs labelled calls">–</span>'
         return na, na
-    scores = r.metrics["rules"].get(rule, {}) if r.metrics else {}
+    scores = _scores(r).get(rule, {})
     coverage, precision = [], []
     for split in splits:
         part = scores.get(split)
@@ -123,7 +130,10 @@ def _figures(r: ReportInputs, activity: dict[str, RuleActivity]) -> str:
             tone="bad" if critical else "ok",
         ),
     ]
-    scores = (r.metrics or {}).get("rules", {})
+    scores = _scores(r)
+    q = quality(r)
+    validated = q is not None and q.validated
+    where = "validation run" if validated else "all labelled calls"
     coverage, precision = [], []
     for rule in sorted(in_pack):
         overall = scores.get(rule, {}).get("all")
@@ -138,9 +148,10 @@ def _figures(r: ReportInputs, activity: dict[str, RuleActivity]) -> str:
                 kpi(
                     label,
                     pct(low),
-                    f"{escape(rule)} · all labelled calls",
+                    f"{escape(rule)} · {where}",
                     route("rules", rule=rule),
                     _level(low),
+                    validated_tag(validated),
                 )
             )
     if not coverage and not precision:
@@ -188,7 +199,9 @@ def rules_page(r: ReportInputs) -> str:
         _rule_row(r, item, total, most, order) for order, item in enumerate(activity.values())
     )
     details = "".join(_detail(r, item, total) for item in activity.values())
-    unevaluated = (r.metrics or {}).get("unevaluated_rules") or []
+    q = quality(r)
+    validated = q is not None and q.validated
+    unevaluated = q.unevaluated if q is not None else []
     note = (
         f'<p class="note warn-text">Labelled but not in this pack, so not evaluated: '
         f"{escape(', '.join(unevaluated))}.</p>"
@@ -204,8 +217,16 @@ def rules_page(r: ReportInputs) -> str:
         "build the rules), unseen phrasing (held-out families) and attacks (red-team families "
         "written to evade detection). Open a rule for Wilson 95% intervals and confusion "
         "counts.</p>"
+        + (
+            "<p>This batch has no labels, so both come from the validation run of this exact "
+            "policy (same pack, cue words and trained classifier); a changed policy hides them."
+            "</p>"
+            if validated
+            else ""
+        )
         if splits
-        else "<p>Coverage and precision need labelled calls; this batch has none.</p>",
+        else "<p>Coverage and precision need labelled calls. This batch has none and there "
+        "is no validation profile for this policy (<code>voxassure validate</code>).</p>",
     )
     sortable = (
         ("rule", "Rule", ""),
@@ -215,9 +236,10 @@ def rules_page(r: ReportInputs) -> str:
         ("coverage", "Coverage", ""),
         ("precision", "Precision", "num hide-sm"),
     )
+    tagged = {"coverage", "precision"} if validated else set()
     head = "".join(
         f'<th class="{cls}" aria-sort="none"><button type="button" class="sort" '
-        f'data-sort="{key}">{label}</button></th>'
+        f'data-sort="{key}">{label}</button>{validated_tag(key in tagged)}</th>'
         for key, label, cls in sortable
     )
     return (
@@ -232,6 +254,7 @@ def rules_page(r: ReportInputs) -> str:
         )
         + _figures(r, activity)
         + _toolbar(splits)
+        + rules_source_note(r)
         + '<div class="split-view" id="rule-view"><div class="panel table-panel">'
         '<div class="table-wrap"><table class="data rules-table" id="rule-table">'
         f'<thead><tr>{head}<th class="chev-cell"><span class="sr">Open</span></th></tr></thead>'
@@ -327,9 +350,10 @@ def _counts(part: dict[str, Any]) -> str:
 
 
 def _stats(r: ReportInputs, rule: str) -> str:
-    if r.metrics is None or rule not in r.metrics["rules"]:
+    q = quality(r)
+    if q is None or rule not in q.rules:
         return ""
-    scores = r.metrics["rules"][rule]
+    scores = q.rules[rule]
     present = [split for split in SPLITS if split in scores]
     parts = {split: scores[split] for split in present}
 
@@ -362,7 +386,7 @@ def _stats(r: ReportInputs, rule: str) -> str:
         f'<th class="num" title="{escape(SPLIT_LABELS[s][1])}">{SHORT[s]}</th>' for s in present
     )
     return (
-        '<div class="insp-sec"><h3>Detection statistics</h3>'
+        f'<div class="insp-sec"><h3>Detection statistics{validated_tag(q.validated)}</h3>'
         '<div class="table-wrap"><table class="data compact stats-table">'
         f"<thead><tr><th>Measure</th>{head}</tr></thead><tbody>{''.join(rows)}</tbody>"
         "</table></div>"
@@ -371,7 +395,13 @@ def _stats(r: ReportInputs, rule: str) -> str:
             "<p>Per (call, rule) on labelled calls where the rule applies. Ranges are Wilson "
             "95% intervals. Right turn: share of caught violations pinned to the labelled turn. "
             "Familiar = development families A-F, Unseen = held-out families G-J, Attacks = "
-            "red-team families.</p>",
+            "red-team families.</p>"
+            + (
+                f"<p>From the validation run of this exact policy ({num(q.calls)} labelled "
+                "calls); this batch has no labels.</p>"
+                if q.validated
+                else ""
+            ),
         )
         + "</div>"
     )

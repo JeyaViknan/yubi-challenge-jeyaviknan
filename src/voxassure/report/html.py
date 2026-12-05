@@ -19,6 +19,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+from voxassure.assurance.validation import ProfileCheck
 from voxassure.policy.compiler import CompiledPolicy
 from voxassure.report.detection import detection_page
 from voxassure.report.explorer import call_data, calls_page, segments
@@ -82,6 +83,7 @@ class ReportInputs:
     policy: CompiledPolicy
     canaries: dict[str, Any] | None  # canary_report(), with its rows
     review_ids: frozenset[str]
+    validation: ProfileCheck | None = None  # unlabelled runs: the policy's validation profile
 
 
 def write_report(path: Path, inputs: ReportInputs) -> None:

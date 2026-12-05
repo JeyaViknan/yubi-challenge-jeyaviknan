@@ -12,7 +12,15 @@ from html import escape
 from typing import TYPE_CHECKING, Any
 
 from voxassure.fuzzy.curves import achieved_miss, calibration_turns, cost_recall, reliability
-from voxassure.report.facts import SPLIT_LABELS, SplitCatch, audit_crumb, split_catch
+from voxassure.report.facts import (
+    SPLIT_LABELS,
+    Quality,
+    SplitCatch,
+    audit_crumb,
+    quality,
+    split_catch,
+)
+from voxassure.report.sources import source_panel
 from voxassure.report.svg import Axes, Marker, Series, legend, line_chart, nice_ticks, percent
 from voxassure.report.ui import (
     about,
@@ -28,6 +36,7 @@ from voxassure.report.ui import (
     pct,
     table,
     tabs,
+    validated_tag,
 )
 from voxassure.schema import Tier
 
@@ -40,8 +49,9 @@ CATCH_FIGURES = (
     ("redteam", "Caught, attacks"),
 )
 NOT_MEASURED = (
-    "Catch rates need labelled calls with planted violations. This batch has none; the "
-    "passed-call sample on the Integrity page is the check that works without labels."
+    "Catch rates need labelled calls with planted violations. This batch has none and the "
+    "policy has no matching validation profile; the planted test calls above still show "
+    "whether the detectors work on this run."
 )
 
 
@@ -50,8 +60,9 @@ def detection_page(r: ReportInputs) -> str:
     items = [("catch", "Catch rate", _catch(r)), ("cascade", "Cascade", _cascade(r))]
     if has_cascade:
         items.append(("calibration", "Calibration and cost", _calibration(r)))
-    if r.metrics is not None and has_cascade:
-        items.append(("miss", "Miss rate", _miss(r)))
+    q = quality(r)
+    if q is not None and has_cascade:
+        items.append(("miss", "Miss rate", _miss(r, q)))
     return (
         '<section class="page page-detection" data-page="detection" '
         'aria-labelledby="detection-title">'
@@ -79,7 +90,9 @@ def _t3_share(r: ReportInputs) -> float | None:
 
 def _figures(r: ReportInputs) -> str:
     s = r.statement
-    pooled = {c.split: c for c in split_catch(s)}
+    q = quality(r)
+    tag = validated_tag(q is not None and q.validated)
+    pooled = {c.split: c for c in split_catch(q.recall_summary if q else None)}
     cells = []
     for split, label in CATCH_FIGURES:
         c = pooled.get(split)
@@ -87,10 +100,15 @@ def _figures(r: ReportInputs) -> str:
             cells.append(kpi(label, "–", "not measured on this batch"))
             continue
         cells.append(
-            kpi(label, pct(c.rate), f"≥ {pct(c.low)} at 95% · {num(c.caught)}/{num(c.planted)}")
+            kpi(
+                label,
+                pct(c.rate),
+                f"≥ {pct(c.low)} at 95% · {num(c.caught)}/{num(c.planted)}",
+                tag=tag,
+            )
         )
     gap = _gap(pooled)
-    cells.append(kpi("Familiar to unseen", gap[0], gap[1]))
+    cells.append(kpi("Familiar to unseen", gap[0], gap[1], tag=tag if pooled else ""))
     review = s["review"]
     share = _t3_share(r)
     cells.append(
@@ -136,14 +154,16 @@ def _shift(name: str, familiar: float, unseen: float) -> str:
 
 
 def _catch(r: ReportInputs) -> str:
-    s = r.statement
-    exact, fuzzy = split_catch(s, ("exact",)), split_catch(s, ("fuzzy",))
+    q = quality(r)
+    summary = q.recall_summary if q is not None else None
+    exact, fuzzy = split_catch(summary, ("exact",)), split_catch(summary, ("fuzzy",))
     if not exact and not fuzzy:
-        return panel(
+        return source_panel(r) + panel(
             "Catch rate by data split",
             empty("Not measured on this batch", NOT_MEASURED),
             pid="catch-rate-title",
         )
+    validated = q is not None and q.validated
     by_split = {c.split: c for c in exact}
     fuzzy_by_split = {c.split: c for c in fuzzy}
     rows = []
@@ -192,12 +212,18 @@ def _catch(r: ReportInputs) -> str:
         '<th class="num">95% lower bound</th><th class="num">Caught / planted</th></tr></thead>'
         f"<tbody>{''.join(rows)}</tbody></table></div>"
     )
-    return panel(
+    where = (
+        "Measured on the validation run of this exact policy, not on this batch. "
+        if validated
+        else ""
+    )
+    return source_panel(r) + panel(
         "Catch rate by data split",
         body,
         pid="catch-rate-title",
-        sub="Share of planted violations caught (failed or sent for review). The tick on each "
-        "bar is the 95% lower bound.",
+        tag=validated_tag(validated),
+        sub=f"{where}Share of planted violations caught (failed or sent for review). The tick "
+        "on each bar is the 95% lower bound.",
         flush=True,
         foot=gap
         + about(
@@ -434,8 +460,7 @@ def _reliability_chart(r: ReportInputs) -> str:
 # --- target against achieved miss rate -----------------------------------------------------
 
 
-def _miss(r: ReportInputs) -> str:
-    assert r.metrics is not None
+def _miss(r: ReportInputs, q: Quality) -> str:
     rows = [
         [
             escape(SPLIT_LABELS.get(row["split"], (row["split"], ""))[0]),
@@ -443,12 +468,13 @@ def _miss(r: ReportInputs) -> str:
             f"{num(row['missed'])} of {num(row['planted'])}",
             f'{pct(row["miss_rate"])} <span class="ci">{ci(row["miss_rate_ci95"])}</span>',
         ]
-        for row in achieved_miss(r.metrics, r.policy.fuzzy_rules)
+        for row in achieved_miss({"rules": q.rules}, r.policy.fuzzy_rules)
     ]
     return panel(
         "Target against achieved miss rate",
         table(["Data", "Target α", "Missed", "Miss rate [95% CI]"], rows, numeric={2, 3}),
         pid="miss-title",
+        tag=validated_tag(q.validated),
         sub="A miss is a planted violation with no finding at all, for the language-model rules.",
         flush=True,
         foot=about(

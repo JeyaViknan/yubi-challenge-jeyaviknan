@@ -21,6 +21,7 @@ from voxassure.report.facts import (
     by_day,
     by_version,
     calls_with_critical,
+    quality,
     review_reasons,
     rule_activity,
     rule_info,
@@ -42,6 +43,7 @@ from voxassure.report.ui import (
     pct,
     route,
     share,
+    validated_tag,
 )
 
 if TYPE_CHECKING:
@@ -86,13 +88,16 @@ def _figures(r: ReportInputs) -> str:
     critical_calls = calls_with_critical(r.verdicts)
     critical_findings = s["violations_by_severity"]["critical"]
     versions = by_version(r)
-    catches = {c.split: c for c in split_catch(s)}
+    q = quality(r)
+    catches = {c.split: c for c in split_catch(q.recall_summary if q else None)}
     unseen, familiar = catches.get("heldout"), catches.get("dev")
+    catch_tag = ""
     if unseen is not None:
         catch_value = pct(unseen.rate)
         catch_sub = f"at least {pct(unseen.low)} (95%)"
         if familiar is not None:
             catch_sub += f" · familiar {pct(familiar.rate)}"
+        catch_tag = validated_tag(q is not None and q.validated)
     else:
         catch_value, catch_sub = "–", "no labels to measure against"
     cells = [
@@ -107,7 +112,7 @@ def _figures(r: ReportInputs) -> str:
         kpi("Critical", num(critical_calls),
             f"calls · {num(critical_findings)} violations", route("calls", severity="critical")),
         kpi("Caught, unseen phrasing", catch_value, escape(catch_sub),
-            route("detection")),
+            route("detection"), tag=catch_tag),
     ]  # fmt: skip
     split = ""
     if total:
@@ -351,17 +356,25 @@ def _detection(r: ReportInputs) -> str:
     s = r.statement
     unflagged = s["unflagged"]
     bound: dict[str, Any] | None = unflagged.get("bound")
-    catches = split_catch(s)
+    q = quality(r)
+    catches = split_catch(q.recall_summary if q else None)
     link = f'<a class="go" href="{route("detection")}">Detection quality, calibration and cost</a>'
+    live = _canary_row(r)
     if not catches:
+        live_text = ""
+        if r.canaries is not None:
+            live_text = (
+                f" The planted test calls still check the detectors on this run: "
+                f"{r.canaries['caught']} of {r.canaries['planted']} caught."
+            )
         return panel(
             "Detection reliability",
             empty(
                 "Not measured on this batch",
-                f"This batch has no labels, so the catch rate cannot be measured. "
+                "This batch has no labels and this policy has no matching validation profile, "
+                f"so the catch rate cannot be measured.{live_text} "
                 f"{num(unflagged['sampled'])} randomly chosen passed calls are listed in "
-                "out/review_sample.jsonl; once reviewers mark them they bound what passed "
-                "calls hide.",
+                "out/review_sample.jsonl for people to check.",
             ),
             pid="catch-title",
             foot=link,
@@ -387,18 +400,46 @@ def _detection(r: ReportInputs) -> str:
             f'<td class="num">{bound["violations_found"]} / '
             f"{num(bound['unflagged_sampled'])}</td></tr>"
         )
+    rows.append(live)
     body = (
         '<div class="table-wrap"><table class="data"><thead><tr><th>Data</th>'
         '<th class="bar-cell">Caught</th><th class="num">Rate</th>'
         '<th class="num">95% lower bound</th><th class="num">Caught / planted</th></tr>'
         f"</thead><tbody>{''.join(rows)}</tbody></table></div>"
     )
+    validated = q is not None and q.validated
+    where = (
+        f"Measured on the validation run of this exact policy ({num(q.calls)} labelled calls), "
+        "because this batch has no labels. "
+        if q is not None and validated
+        else ""
+    )
     return panel(
         "Detection reliability",
         body,
         pid="catch-title",
-        sub="Share of planted violations Argus caught (failed or sent for review), by how "
-        "unfamiliar the wording was.",
+        tag=validated_tag(validated),
+        sub=f"{where}Share of planted violations Argus caught (failed or sent for review), by "
+        "how unfamiliar the wording was.",
         flush=True,
         foot=link,
+    )
+
+
+def _canary_row(r: ReportInputs) -> str:
+    """The live check beside the measured rates: test calls planted in this very batch."""
+    canaries = r.canaries
+    if canaries is None or not canaries["planted"]:
+        return ""
+    rate = canaries["caught"] / canaries["planted"]
+    held = canaries["deterministic_caught"] == canaries["deterministic_planted"]
+    tone = "ok" if held else "bad"
+    return (
+        '<tr class="live-row"><th scope="row"><span class="t-strong">Planted test calls</span>'
+        '<span class="t-sub">one per rule, mixed into this batch and removed before counting'
+        "</span></th>"
+        f'<td class="bar-cell">{bar(rate, tone)}</td>'
+        f'<td class="num"><strong>{pct(rate)}</strong></td>'
+        '<td class="num muted">this run</td>'
+        f'<td class="num">{canaries["caught"]} / {canaries["planted"]}</td></tr>'
     )

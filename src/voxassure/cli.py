@@ -10,6 +10,7 @@ from pathlib import Path
 from voxassure import __version__
 from voxassure.adapters.jsonl import read_jsonl
 from voxassure.assurance.canaries import DEMO_SALT
+from voxassure.assurance.validation import build_profile, profile_path
 from voxassure.auditlog import verify_log
 from voxassure.bench.env import environment
 from voxassure.bench.guard import guard_latency
@@ -20,7 +21,7 @@ from voxassure.fuzzy.judges import Judge, RecordedJudge, judge_from_environment
 from voxassure.inputs import load_inputs
 from voxassure.policy.compiler import load_policy
 from voxassure.policy.dsl import load_pack
-from voxassure.runner import RunOptions, run
+from voxassure.runner import RunOptions, labels_path, run
 from voxassure.schema import Verdict
 from voxassure.statement import metrics_lines, pct, render
 
@@ -54,9 +55,33 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--no-canaries", action="store_true", help="do not inject canary calls (health unknown)"
     )
+    run.add_argument(
+        "--validation",
+        type=Path,
+        default=None,
+        help="validation profile used when the input has no labels "
+        "(default: <pack>.validation.json next to the pack)",
+    )
 
     verify = commands.add_parser("verify-log", help="check the hash chain of an audit log")
     verify.add_argument("--log", type=Path, default=Path("out/audit_log.jsonl"))
+
+    validate = commands.add_parser(
+        "validate",
+        help="audit a labelled data set and write the policy's validation profile",
+    )
+    validate.add_argument(
+        "--input", type=Path, default=Path("data/sample"), help="labelled input directory"
+    )
+    validate.add_argument("--pack", type=Path, default=DEFAULT_PACK, help="policy pack YAML")
+    validate.add_argument("--lexicon", type=Path, default=DEFAULT_LEXICON, help="cue lexicon YAML")
+    validate.add_argument(
+        "--out", type=Path, default=None, help="profile file (default: <pack>.validation.json)"
+    )
+    validate.add_argument(
+        "--work", type=Path, default=Path("out/validation"), help="folder for the labelled run"
+    )
+    validate.add_argument("--workers", type=int, default=1, help="worker processes (same output)")
 
     bench = commands.add_parser("guard-bench", help="time the inline guard's checks")
     bench.add_argument("--input", type=Path, default=Path("data/sample"), help="input directory")
@@ -140,11 +165,33 @@ def _cmd_run(args: argparse.Namespace) -> int:
         canaries=not args.no_canaries,
         canary_salt=os.environ.get("VOXASSURE_CANARY_SALT", DEMO_SALT),
         strict=args.strict,
+        validation=args.validation or profile_path(args.pack),
     )
     outcome = run(options, policy)
     for line in render(outcome.statement, outcome.metrics):
         print(line)
     return outcome.exit_code
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    if not labels_path(args.input).exists():
+        print(f"error: {args.input} has no labels file; validation needs labelled calls")
+        return 2
+    policy = load_policy(args.pack, args.lexicon)
+    outcome = run(RunOptions(input=args.input, out=args.work, workers=args.workers), policy)
+    if outcome.metrics is None:  # pragma: no cover - the labels were checked above
+        return 2
+    target = args.out or profile_path(args.pack)
+    write_json(target, build_profile(outcome.statement, outcome.metrics, args.input.as_posix()))
+    summary = outcome.statement["recall_summary"]
+    exact, fuzzy = summary["exact"], summary["fuzzy"]
+    print(f"Validation profile for {outcome.statement['policy']['hash'][:19]}… written to {target}")
+    print(
+        f"{outcome.metrics['calls_scored']:,} labelled calls · exact rules caught "
+        f"{pct(exact['recall_caught']).strip()} · language-model rules caught "
+        f"{pct(fuzzy['recall_caught']).strip()}"
+    )
+    return 0
 
 
 def _cmd_verify_log(args: argparse.Namespace) -> int:
@@ -288,6 +335,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_redteam(args)
     if args.command == "verify-log":
         return _cmd_verify_log(args)
+    if args.command == "validate":
+        return _cmd_validate(args)
     return 2  # unreachable: argparse enforces a known command
 
 

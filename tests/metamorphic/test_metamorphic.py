@@ -257,9 +257,11 @@ def test_mr4_json_key_order_gives_byte_identical_output(
         assert (outputs[0] / name).read_bytes() == (outputs[1] / name).read_bytes(), name
     first = json.loads((outputs[0] / "assurance.json").read_text(encoding="utf-8"))
     second = json.loads((outputs[1] / "assurance.json").read_text(encoding="utf-8"))
-    # Only the original folder has labels, so only it has recall and a sampling bound.
+    # Only the original folder has labels, so only it has recall and a sampling bound,
+    # and only the reordered (unlabelled) run looks up the policy's validation profile.
     first.pop("recall_summary")
     first["unflagged"]["bound"] = None
+    assert second.pop("validation")["status"] == "matched"
     assert first == second
     for name in ("review_sample.jsonl", "audit_log.jsonl", "canaries.json"):
         assert (outputs[0] / name).read_bytes() == (outputs[1] / name).read_bytes(), name

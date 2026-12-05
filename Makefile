@@ -7,7 +7,7 @@ INPUT ?=
 LOCK_FLAGS = --python-version 3.12 --universal --generate-hashes \
              --exclude-newer 2026-10-31 --custom-compile-command "make lock"
 
-.PHONY: run run-local report verify-log setup lock data test test-all lint typecheck check clean \
+.PHONY: run run-local report verify-log validation setup lock data test test-all lint typecheck check clean \
         bench bench-offline guard-bench redteam
 
 run:
@@ -25,6 +25,11 @@ verify-log:
 data:
 	PYTHONPATH=src PYTHONHASHSEED=0 $(PYTHON) -m voxassure gen --seed 20261204 --n-calls 3000 \
 	  --families sample --out data/sample
+
+# Re-measures the policy on the labelled sample; unlabelled runs show these numbers.
+validation:
+	PYTHONPATH=src PYTHONHASHSEED=0 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+	$(PYTHON) -m voxassure validate --input data/sample
 
 setup:
 	uv venv --python 3.12 .venv

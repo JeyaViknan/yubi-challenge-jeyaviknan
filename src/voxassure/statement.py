@@ -118,6 +118,8 @@ def render(statement: dict[str, Any], metrics: dict[str, Any] | None) -> list[st
         lines.append("Caught by split:    (exact / fuzzy) " + " · ".join(parts))
     else:
         lines.append(f"Invariants:         {breaches} breaches (no labels: recall not measured)")
+        if s.get("validation") is not None:
+            lines.append(_validation_line(s["validation"]))
     lines.append(_canary_line(s["canaries"], s["health"], breaches))
     lines.append(_sampling_line(s["unflagged"]))
     lines.append(_drift_line(s["drift"]))
@@ -141,6 +143,24 @@ def render(statement: dict[str, Any], metrics: dict[str, Any] | None) -> list[st
     if metrics is not None:
         lines.extend(metrics_lines(metrics))
     return lines
+
+
+def _validation_line(check: dict[str, Any]) -> str:
+    """Unlabelled mode: whether the policy's validation profile stands in for recall."""
+    path, status = check["path"], check["status"]
+    if status == "matched":
+        return (
+            f"Validation:         {check['calls']:,} labelled calls ({check['source']}) under this"
+            f" exact policy → report.html shows their recall, marked as validation ({path})"
+        )
+    if status == "stale":
+        return (
+            f"Validation:         {path} is for another policy ({check['policy_hash'][:19]}…)"
+            " → not used; re-run: voxassure validate"
+        )
+    if status == "invalid":
+        return f"Validation:         {path} is not a validation profile → not used"
+    return f"Validation:         no profile at {path} → run: voxassure validate (labelled input)"
 
 
 def _canary_line(canaries: dict[str, Any] | None, health: str, breaches: int) -> str:
