@@ -31,7 +31,9 @@ from voxassure.assurance.sampling import (
 from voxassure.assurance.selfcheck import invariant_breaches
 from voxassure.assurance.stats import binomial_cdf, clopper_pearson_upper, two_proportion_z
 from voxassure.canonical import canonical_json
-from voxassure.gen.canaries import CANARY_RULES
+from voxassure.gen.canaries import CANARY_RULES, R9_BURST, canary_calls
+from voxassure.gen.generate import BASELINE_VERSION, FIRST_DAY
+from voxassure.gen.regulation import WINDOW_LIMITS
 from voxassure.incidents import EXCERPT_CHARS, incident_records
 from voxassure.pipeline import BatchInputs, BatchResult, run_batch
 from voxassure.runner import auditor_health
@@ -219,6 +221,17 @@ def test_drift_needs_two_versions(r1_verdicts: tuple[Verdict, Verdict, Call]) ->
 
 
 # --- canaries ---------------------------------------------------------------------------
+
+
+def test_the_r9_canary_burst_follows_the_generators_daily_limit() -> None:
+    """Changing the daily limit in gen/regulation.py moves the R9 canary with it: one call
+    over the limit, all inside one calling day, only the last one flagged."""
+    daily = dict(WINDOW_LIMITS)[timedelta(hours=24)]
+    burst = canary_calls("salt", FIRST_DAY, BASELINE_VERSION)[-R9_BURST:]
+    assert daily + 1 == R9_BURST
+    assert [c.expected for c in burst] == [()] * daily + [("R9",)]
+    assert len({c.call["borrower_id"] for c in burst}) == 1
+    assert all("09:30" <= c.call["started_at"][11:16] <= "18:30" for c in burst)
 
 
 def test_lookalike_ids_follow_the_batch_numbering() -> None:

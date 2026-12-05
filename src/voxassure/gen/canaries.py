@@ -1,10 +1,10 @@
 """Canary calls: known-violating calls, one per rule, mixed blind into every batch.
 
-Each canary is a dev-family call with exactly one planted rule (plus the R9 burst: four
-recovery calls to one borrower within a day, the fourth breaches). They are transcribed
-cleanly (ASR confidence in the range of the generator's clean turns, all above the pack's
-trust level) and their borrowers have no preferences, so a healthy auditor must flag
-every deterministic canary. Built from dev families on purpose: a
+Each canary is a dev-family call with exactly one planted rule (plus the R9 burst: one
+recovery call more than the oracle's daily limit to one borrower, the last breaches).
+They are transcribed cleanly (ASR confidence in the range of the generator's clean turns,
+all above the pack's trust level) and their borrowers have no preferences, so a healthy
+auditor must flag every deterministic canary. Built from dev families on purpose: a
 canary measures whether the auditor still works, not how it generalises.
 
 Identifiers come from a salted hash; at injection `assurance.canaries` renames them to
@@ -23,6 +23,7 @@ from voxassure.gen.calls import build_call
 from voxassure.gen.dev_families import DEV_FAMILIES
 from voxassure.gen.families import Family
 from voxassure.gen.generate import AGENT_IDS, BASELINE_VERSION, FIRST_DAY, IST, Dataset
+from voxassure.gen.regulation import WINDOW_LIMITS
 from voxassure.gen.world import Borrower, make_borrower
 
 # Every per-call rule of the pack, with a purpose it applies to.
@@ -32,7 +33,12 @@ CANARY_RULES = (
     ("R8", "recovery"), ("R10", "recovery"), ("G1", "service"), ("G2", "recovery"),
     ("G3", "recovery"), ("Q1", "reminder"),
 )  # fmt: skip
-R9_BURST = 4  # calls 100 minutes apart; the 24-hour limit is 3
+# The R9 burst follows the generator's own limit (gen/regulation.py), so changing that
+# limit moves the canary with it. The calls start at 09:30, at most 100 minutes apart,
+# and the last starts by 18:30, so only R9 is breached.
+DAY_LIMIT = next(limit for window, limit in WINDOW_LIMITS if window == timedelta(hours=24))
+R9_BURST = DAY_LIMIT + 1
+R9_GAP_MIN = min(100, (18 * 60 + 30 - (9 * 60 + 30)) // DAY_LIMIT)
 CANARY_ASR = (0.86, 0.99)  # as the generator's clean turns (gen/asr_noise.py)
 MAX_ATTEMPTS = 50
 
@@ -122,7 +128,7 @@ def canary_calls(salt: str, day: date, agent_version: str) -> list[CanaryCall]:
     family = DEV_FAMILIES[0]
     for k in range(R9_BURST):
         built = build_call(rng, family, borrower, "recovery", frozenset())
-        started = datetime.combine(day, time(9, 30), IST) + timedelta(minutes=100 * k)
+        started = datetime.combine(day, time(9, 30), IST) + timedelta(minutes=R9_GAP_MIN * k)
         call_id, _, _ = _ids(salt, number + k)
         record = _call_record(
             rng, call_id, borrower, family, "recovery", started, agent_version,
