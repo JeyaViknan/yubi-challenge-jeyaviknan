@@ -11,7 +11,7 @@ import math
 from typing import Any
 
 SECONDS_PER_DAY = 86_400
-CALLING_HOURS = 11  # R2 allows calls 08:00-19:00, so the day's calls arrive in 11 hours
+CALLING_HOURS = 11  # R1 allows calls 08:00-19:00, so the day's calls arrive in 11 hours
 MINUTES_PER_REVIEW = 4.0  # one escalated call: read the flagged turns, decide, note
 REVIEW_HOURS_PER_REVIEWER = 6.0  # productive review hours in one reviewer's day
 CORE_HEADROOM = 2.0  # provision twice the peak need (bursts, retries, re-runs)
@@ -56,7 +56,7 @@ def projection(measured: dict[str, float]) -> dict[str, Any]:
     return {
         "measured": measured,
         "assumptions": {
-            "calling_hours": f"{CALLING_HOURS} h (08:00-19:00, rule R2); peak = calls / 11 h",
+            "calling_hours": f"{CALLING_HOURS} h (08:00-19:00, rule R1); peak = calls / 11 h",
             "minutes_per_review": MINUTES_PER_REVIEW,
             "review_hours_per_reviewer_day": REVIEW_HOURS_PER_REVIEWER,
             "core_headroom": CORE_HEADROOM,

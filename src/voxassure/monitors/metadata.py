@@ -1,8 +1,8 @@
 """R1: contact only inside the permitted local-time window, and never inside a window the
 borrower asked to avoid.
 
-Interpretation (documented in docs/POLICY_PACK.md): the contact time is the call's start
-time in the call's own time zone. A call that starts at 18:59 is inside the window.
+Interpretation: the contact time is the call's start time in the call's own time zone.
+A call that starts at 18:59 is inside the window.
 """
 
 from __future__ import annotations
