@@ -95,7 +95,8 @@ class Extractor:
             elif q.kind == "date" and words & DUE_CUES:
                 found.append(Prop("disclosed_due_date", q.confidence * factor, q.span, "computed"))
         for hit in ctx.pii:
-            if hit.turn_idx == turn.idx:
+            # "number" hits are long digit runs masked for privacy, not identifiers.
+            if hit.turn_idx == turn.idx and hit.kind != "number":
                 found.append(Prop("pii", factor, hit.span, "computed"))
         lender = self._lender_span(turn, ctx)
         if lender is not None:

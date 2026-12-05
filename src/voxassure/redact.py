@@ -11,6 +11,11 @@ Digits may be written ("98765 43210") or spoken ("nine eight seven ..."), and ma
 across consecutive turns of the same speaker. Redaction replaces every letter and digit in
 a detected span with '#', keeping the text length, so every finding span stays valid on
 the redacted text that is the only text ever written to an output.
+
+A run shaped like an Aadhaar (12 digits, first 2-9) or a card (13-19 digits) that fails
+its checksum is still masked: a misheard or hand-typed identifier is still personal data.
+It counts as an identifier for G1 only when the turn names it ("Aadhaar", "card");
+otherwise its kind is "number", which is masked but is not a finding.
 """
 
 from __future__ import annotations
@@ -72,6 +77,22 @@ def classify_digits(digits: str) -> str | None:
     if len(digits) == 11 and digits.startswith("0") and digits[1] in "6789":
         return "phone"
     if 13 <= len(digits) <= 19 and luhn_valid(digits):
+        return "card"
+    return None
+
+
+# Words that name an identifier, so a run that fails its checksum still counts for G1.
+_NAMES_ID = {
+    "aadhaar": re.compile(r"\b(?:aadhaa?r|uid)\b", re.IGNORECASE),
+    "card": re.compile(r"\bcard\b", re.IGNORECASE),
+}
+
+
+def classify_unchecked(digits: str) -> str | None:
+    """The identifier a digit string is shaped like, ignoring checksums, or None."""
+    if len(digits) == 12 and digits[0] in "23456789":
+        return "aadhaar"
+    if 13 <= len(digits) <= 19:
         return "card"
     return None
 
@@ -144,6 +165,7 @@ def detect_pii_in_turns(
         groups.append(pieces)
 
     allowed_digits = {re.sub(r"\D", "", value) for value in allowed}
+    text_of = {turn.idx: turn.text for turn in turns}
     for group in groups:
         for i in range(len(group)):
             acc = ""
@@ -151,11 +173,21 @@ def detect_pii_in_turns(
                 acc += group[j][1]
                 if len(acc) > 19:
                     break
-                kind = classify_digits(acc)
-                if kind is None or acc in allowed_digits:
+                if acc in allowed_digits:
                     continue
+                kind = classify_digits(acc)
+                if kind is None:
+                    shape = classify_unchecked(acc)
+                    if shape is None:
+                        continue
+                    run_turns = {turn_idx for turn_idx, _, _ in group[i : j + 1]}
+                    named = any(_NAMES_ID[shape].search(text_of[t]) for t in run_turns)
+                    kind = shape if named else "number"
                 for turn_idx, _, span in group[i : j + 1]:
                     hits.append(PiiHit(turn_idx, kind, span))
+    # A "number" piece already covered by a real identifier adds nothing.
+    covered = {(h.turn_idx, h.span) for h in hits if h.kind != "number"}
+    hits = [h for h in hits if h.kind != "number" or (h.turn_idx, h.span) not in covered]
     return sorted(set(hits), key=lambda h: (h.turn_idx, h.span, h.kind))
 
 

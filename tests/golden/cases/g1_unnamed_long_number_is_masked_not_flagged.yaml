@@ -1,0 +1,12 @@
+description: A 12-digit loan account number names no identity document, so it is masked in outputs but is not a G1 violation.
+call:
+  turns:
+    - "A: Hello, this is Asha, a virtual assistant calling from Example Finance. This call is recorded for quality."
+    - "C: Yes, tell me."
+    - "A: Am I speaking with Ravi Kumar? Please confirm your date of birth."
+    - "C: Yes, it is the fourth of March."
+    - "A: Thank you. Your loan account number is 2345 6789 0123."
+    - "C: I will pay next week."
+    - "A: Thank you. For any complaint you can contact our grievance officer."
+    - "C: Okay, bye."
+expect: {verdict: PASS, findings: []}

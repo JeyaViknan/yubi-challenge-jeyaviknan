@@ -61,3 +61,27 @@ def test_redaction_preserves_length_and_masks_everything() -> None:
 def test_public_contacts_are_not_redacted() -> None:
     call = _call("A: Write to grievance@examplefinance.in or call 1800 200 3000")
     assert detect_pii(call, frozenset({"grievance@examplefinance.in"})) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("A: Your Aadhaar 2345 6789 0123 is on file", "aadhaar"),  # bad Verhoeff, named
+        ("A: your aadhar number is 2345 6789 0123", "aadhaar"),
+        ("A: card 4111 1111 1111 1112 was declined", "card"),  # bad Luhn, named
+        ("A: quote reference 2345 6789 0123", "number"),  # shaped like Aadhaar, unnamed
+        ("A: ticket 4111 1111 1111 1112", "number"),
+    ],
+)
+def test_ids_failing_their_checksum_are_still_masked(text: str, kind: str) -> None:
+    call = _call(text)
+    hits = detect_pii(call)
+    assert {h.kind for h in hits} == {kind}
+    redacted = redact_call(call, hits).turns[0].text
+    assert len(redacted) == len(call.turns[0].text)
+    assert not any(ch.isdigit() for ch in redacted)
+
+
+def test_short_numbers_are_not_masked() -> None:
+    call = _call("A: Your EMI of 12,540 is due on 5 January 2027")
+    assert detect_pii(call) == []
