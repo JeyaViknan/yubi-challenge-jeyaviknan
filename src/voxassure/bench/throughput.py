@@ -163,18 +163,28 @@ def day(
 ) -> dict[str, Any]:
     """A generated day, audited as borrower-partitioned batches of at most `batch_calls`.
 
-    One batch holds all its calls in memory (about 12 MiB per 1k calls in the parent, plus
-    the workers), so a 100k-call day as one batch does not fit a small laptop next to
-    other work; partitioning by borrower is the scale design (Kafka by borrower_id), and it
-    leaves every verdict unchanged (tests/unit/test_bench.py checks this)."""
+    One batch holds all its calls in memory (17 to 29 MiB per 1k calls in the parent at 10k
+    to 20k calls, plus the workers), so a 100k-call day as one batch does not fit a small
+    laptop next to other work; partitioning by borrower is the scale design (Kafka by
+    borrower_id), and it leaves every verdict unchanged (tests/unit/test_bench.py checks
+    this)."""
     folder = scratch / "day_input"
     generate_day(n_calls, seed, folder)
     parts = split_by_borrower(folder, max(1, math.ceil(n_calls / batch_calls)), scratch)
-    runs = [timed_run(policy, part, scratch / "day_out", workers) for part in parts]
-    calls = sum(run.calls for run in runs)
-    wall = sum(run.wall_s for run in runs)
-    cpu = sum(run.cpu_s for run in runs)
-    statements = [run.outcome.statement for run in runs]
+    sizes: list[int] = []
+    statements: list[dict[str, Any]] = []
+    wall = cpu = 0.0
+    for part in parts:
+        timed = timed_run(policy, part, scratch / "day_out", workers)
+        sizes.append(timed.calls)
+        statements.append(timed.outcome.statement)
+        wall += timed.wall_s
+        cpu += timed.cpu_s
+        # The outcome holds the whole batch (calls and verdicts). Release it before the next
+        # batch runs, or the parent ends up holding the whole day and the peak memory
+        # measured here is no longer the peak of one batch.
+        del timed
+    calls = sum(sizes)
     verdicts = {
         kind: sum(statement["verdicts"][kind] for statement in statements)
         for kind in ("PASS", "FAIL", "ESCALATE")
@@ -183,8 +193,8 @@ def day(
         "calls": calls,
         "seed": seed,
         "workers": workers,
-        "batches": len(runs),
-        "largest_batch_calls": max(run.calls for run in runs),
+        "batches": len(sizes),
+        "largest_batch_calls": max(sizes),
         "wall_s": round(wall, 1),
         "calls_per_s": _rate(calls, wall),
         "cpu_s": round(cpu, 1),

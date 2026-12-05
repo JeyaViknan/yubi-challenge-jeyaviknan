@@ -65,7 +65,9 @@ def projection(measured: dict[str, float]) -> dict[str, Any]:
             "violations and held-out phrasing than a real day; treat it as an upper bound",
             "judge_tokens": "characters / 4 proxy, measured per escalated turn",
             "memory": "batch mode holds the whole batch in memory: peak RSS = the RSS after "
-            "loading the policy + the measured RSS per call, times the calls",
+            "loading the policy + the RSS per call measured on the largest batch, times the "
+            "calls. Per-call memory rises with batch size (17 MiB per 1k calls at 10k, 29 at "
+            "20k in single-batch probes), so this linear figure is likely an underestimate",
         },
         "today": today,
         "tenfold": tenfold,

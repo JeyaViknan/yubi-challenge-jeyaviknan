@@ -4,11 +4,13 @@ benchmarks and the 10x projection arithmetic."""
 from __future__ import annotations
 
 import json
+import weakref
 from pathlib import Path
 
 import pytest
 
 from tests.helpers import policy
+from voxassure.bench import throughput
 from voxassure.bench.env import environment
 from voxassure.bench.guard import guard_latency, percentile
 from voxassure.bench.projection import projection
@@ -17,6 +19,7 @@ from voxassure.bench.throughput import chain_rate, peak_rss_mib, split_by_borrow
 from voxassure.cli import main
 from voxassure.inputs import load_inputs
 from voxassure.pipeline import BatchInputs
+from voxassure.runner import RunOutcome
 
 
 def test_nearest_rank_percentile() -> None:
@@ -162,3 +165,34 @@ def test_borrower_partitioned_batches_give_the_same_verdicts(
         merged += (out / "verdicts.jsonl").read_text(encoding="utf-8").splitlines()
     whole = (tiny_run / "verdicts.jsonl").read_text(encoding="utf-8").splitlines()
     assert sorted(merged) == sorted(whole)
+
+
+def test_day_releases_each_batch_before_the_next(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A batch's outcome holds all its calls and verdicts. If the day kept every outcome,
+    the parent would hold the whole day, partitioning would bound nothing, and the peak
+    memory divided by one batch would overstate memory per call."""
+    outcomes: list[weakref.ref[RunOutcome]] = []
+
+    def fake_run(*_: object) -> throughput.TimedRun:
+        assert all(ref() is None for ref in outcomes), "an earlier batch is still held"
+        statement = {
+            "verdicts": {"PASS": 2, "FAIL": 1, "ESCALATE": 1},
+            "review": {"judge_requests": 1, "judge_tokens_estimate": 90},
+            "audit_log": {"records": 4},
+            "health": "HEALTHY",
+        }
+        outcome = RunOutcome(statement, None, 0)
+        outcomes.append(weakref.ref(outcome))
+        return throughput.TimedRun(4, 0.5, 1.0, outcome)
+
+    monkeypatch.setattr(throughput, "generate_day", lambda *_: None)
+    monkeypatch.setattr(throughput, "split_by_borrower", lambda _f, parts, _s: [tmp_path] * parts)
+    monkeypatch.setattr(throughput, "timed_run", fake_run)
+    result = throughput.day(policy(), 12, workers=1, seed=1, scratch=tmp_path, batch_calls=4)
+    assert result["batches"] == 3
+    assert result["calls"] == 12
+    assert result["verdicts"] == {"PASS": 6, "FAIL": 3, "ESCALATE": 3}
+    assert result["largest_batch_calls"] == 4
+    assert all(ref() is None for ref in outcomes)
