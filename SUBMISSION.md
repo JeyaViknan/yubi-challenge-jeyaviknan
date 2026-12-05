@@ -1,48 +1,71 @@
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/argus-mark-dark.svg"><img src="docs/assets/argus-mark.svg" alt="Argus"></picture></p>
+
+<h1 align="center">Argus</h1>
+
+<p align="center"><b>Compliance assurance for AI voice agents.</b></p>
+
+---
+
 **Submission Header:** Problem 4 – AI Voice Agent Safety & Invariant Verification<br>
 **Candidate Name:** Jeyaviknan SR<br>
 **Institution & Roll Identifier:** Vellore Institute of Technology, Chennai · 23BCE1766<br>
 **GitHub Repository Link:** https://github.com/JeyaViknan/yubi-challenge-jeyaviknan<br>
 **Target Commit Hash:** set at code freeze
 
+---
+
 ## 1. Problem Definition
 
-A lender's AI voice agents make 100,000 recovery calls a day under the RBI recovery-conduct directions (Section L, effective 1 January 2027). At 1.16 calls/s, throughput is easy. The hard part is proving daily that no critical violation slipped through, affordably, with an auditor that is itself checked.
+A lender's AI voice agents make 100,000 recovery calls a day under the RBI recovery-conduct directions (Section L, effective 1 January 2027). Throughput is easy at 1.16 calls/s. The hard part is proving daily, and affordably, that no critical violation slipped through, with an auditor that is itself checked.
 
 ## 2. Solution Approach with use case
 
-1. Calls arrive as JSONL, CSV or plain text.
-2. The inline guard blocks violating agent lines before they are spoken, suggesting a rewording.
-3. The post-call audit returns PASS, FAIL or ESCALATE; each finding cites rule, turn and RBI paragraph.
-4. The compliance officer reviews the assurance statement and evidence in `report.html`.
-5. Undecidable turns go to the review queue.
-6. A drift alarm tells the agent team which version regressed on which rule.
-7. Critical violations go to `out/incidents/`.
+| # | Who | Action |
+|:--|:--|:--|
+| 1 | Voice platform | Calls arrive as JSONL, CSV or plain text |
+| 2 | Inline guard | Blocks a violating line before it is spoken; suggests a rewording |
+| 3 | Post-call audit | Returns PASS, FAIL or ESCALATE, citing rule, turn and RBI paragraph |
+| 4 | Compliance officer | Reads the assurance statement and evidence (`report.html`) |
+| 5 | Reviewer | Decides uncertain turns from the queue |
+| 6 | Agent team | Gets a drift alarm naming the regressed version and rule |
+| 7 | Incident desk | Receives critical violations in `out/incidents/` |
 
-Trade-offs: exact rules before models (deterministic, explainable); fail closed (recall over precision); human review by default, LLM reviewer optional, no network needed.
+- **Exact rules before models:** deterministic and explainable.
+- **Fail closed:** recall over precision.
+- **Offline by default:** human review; an LLM reviewer is optional.
 
 ## 3. User Interface Design
 
-One offline `report.html` (CSP `default-src 'none'`, redacted transcripts): Overview, Rules, Calls (conversation view with guard replay), Integrity, Detection. The guard is a Python API; the CLI offers `run`, `explain` and `verify-log`.
+<table><tr><td><img src="docs/assets/overview.png" alt="Overview page"></td><td><img src="docs/assets/calls-guard-replay.png" alt="Calls page, guard replay"></td></tr></table>
+
+One offline `report.html` (CSP `default-src 'none'`, redacted transcripts) with five pages: **Overview**, **Rules**, **Calls** (conversation view, guard replay), **Integrity** and **Detection**. The guard is a Python API; the CLI offers `run`, `explain` and `verify-log`.
 
 ## 4. System Architecture & Technical Approach
 
-Each rule is a temporal property over a call's turns and events (precedence, bounded response, absence after a trigger, first turn, windowed count), compiled from YAML into a finite-state monitor: one pass, O(turns). Facts come from a cue lexicon (English, Hindi-English, Tamil-English) and a number normaliser (lakh and crore, Hindi and Tamil number words, dates) checked against the account record.
+Each rule is a temporal property over a call's turns and events.
 
-Judgement rules (R4, R5b, R6): cue words → NumPy TF-IDF + logistic regression with split-conformal thresholds (α = 0.05) → reviewer for the uncertain band. Deterministic, no GPU, 3.8 ms CPU per call.
-
-Forked workers partition by sha256(borrower_id), keeping cross-call state (R9) local and output byte-identical at any width. Assurance: blind canaries, a Clopper–Pearson bound on sampled passed calls, z-test plus CUSUM drift per agent version, and a SHA-256 hash-chained log.
+| | Choice | Why |
+|:--|:--|:--|
+| **Exact rules (12)** | Finite-state monitors compiled from YAML: precedence, bounded response, absence after a trigger, first turn, windowed count | One pass, O(turns), deterministic |
+| **Facts** | Cue lexicon (English, Hindi-English, Tamil-English); number normaliser (lakh, crore, Hindi and Tamil number words, dates) | Amounts checked against the account record |
+| **Judgement rules (R4, R5b, R6)** | Cue words → NumPy TF-IDF + logistic regression → split-conformal thresholds (α = 0.05) → reviewer | No GPU, 3.8 ms CPU per call |
+| **Parallelism** | Forked workers partitioned by sha256(borrower_id) | Cross-call state (R9) stays local; identical bytes at any width |
+| **Assurance** | Blind canaries, Clopper–Pearson bound on sampled passed calls, z-test + CUSUM drift per agent version, SHA-256 hash-chained log | Self-checked every batch |
 
 ## 5. Invariants, Concurrency & Edge Conditions
 
-Thirteen invariants each have a named test, linked in the README, including:
-- I1: exactly-once auditing
-- I2: byte determinism
-- I3: fail closed (low ASR confidence, missing events, an unknown purpose or a failing reviewer never yield PASS)
-- I5: PII containment
-- I6/I8: order independence and monotonicity (Hypothesis)
-- I7: tampering located to the line
-- I9: guard–audit agreement (differential test)
-- I11/I12: labels and canaries invisible to the auditor
+Thirteen invariants, each with a named test (see README), include:
+
+| | Guarantee |
+|:--|:--|
+| **I1** | Exactly-once auditing |
+| **I2** | Byte-identical outputs |
+| **I3** | Uncertainty (low ASR confidence, missing events, unknown purpose, failing reviewer) never yields PASS |
+| **I5** | No unredacted personal data in any output |
+| **I6, I8** | Order independence and monotonicity (Hypothesis) |
+| **I7** | Tampering located to the line |
+| **I9** | Guard and audit agree (differential test) |
+| **I11, I12** | Labels and canaries invisible to the auditor |
 
 Tests target code-mixed amounts ("dedh lakh", "pannendu aayiram"), PII split across turns, prompt injection, negated threats, overlapping speech, malformed or out-of-order records, and seven red-team families never used for tuning.
 
@@ -52,8 +75,8 @@ Apple M2, 8 cores, 8 GiB, macOS, Python 3.12.14, no Docker, seed 20261205. Synth
 
 | Measure | Result |
 |:--|:--|
-| Caught, exact / judgement rules: familiar · unseen · red-team | 99.8/100.0% · 84.0/100.0% · 81.2/98.9% |
-| FAIL precision, exact rules: familiar · unseen | 99.5% · 29.5% |
+| Caught (exact/judgement rules): familiar, unseen, red-team | 99.8/100.0%, 84.0/100.0%, 81.2/98.9% |
+| FAIL precision, exact rules: familiar, unseen | 99.5%, 29.5% |
 | Canaries | 15/15 caught |
 | Violations hidden in passed calls | ≤ 3.5% (95% Clopper–Pearson, n = 300, k = 5) |
 | Drift | R3 on 2026.11.4: 7.1% → 17.7%, z = 7.16, alarm after 86 calls |
@@ -64,13 +87,18 @@ Apple M2, 8 cores, 8 GiB, macOS, Python 3.12.14, no Docker, seed 20261205. Synth
 
 ## 7. Trade-Off Analysis & Scalability Limits
 
-- **Recall over precision:** unfamiliar wording of required phrases fails clean calls (exact-rule precision 29.5% on unseen phrasing). Remedy: grow the lexicon from reviewed escalations; per-rule α from the cost–recall curve.
-- **At 10×:** review is the bottleneck: about 6,667 hours/day (1,112 reviewers) on our violation-heavy mix, or about 92M LLM tokens/day. A one-batch day needs about 36 GiB; the log has one writer.
+- **Recall over precision:** unfamiliar wording of required phrases fails clean calls. Remedy: grow the lexicon from reviewed escalations; per-rule α from the cost–recall curve.
+- **At 10×:** review is the bottleneck: ~6,667 hours/day (1,112 reviewers) on our violation-heavy mix, or ~92M LLM tokens/day. A one-batch day needs ~36 GiB; the log has one writer.
 - **Remediation:** Kafka partitioned by borrower_id, R9 windows in Redis, per-partition hash chains under a daily Merkle root, LLM reviewer on the band with humans on its escalations.
 - **Exchangeability:** conformal bounds assume it; drift alarms and canaries watch for it breaking.
 
 ## 8. AI Assistance Audit Log
 
-Tool: Claude Code (Anthropic; Claude Opus 5.5) for design, code, tests and documentation. I reviewed and tested every change and logged 20 flawed outputs.
+Tool: **Claude Code** (Anthropic; Claude Opus 5.5) for design, code, tests and documentation; I reviewed and tested every change, logging 20 flawed outputs.
 
-Incident: canaries were distinguishable. The first version named them by salted hash (`c_3fa9e01b2c`) while real calls are numbered (`c_000001`), and set every canary turn's ASR confidence to 0.97, so a broken auditor could still look healthy. Found while writing the I12 runtime test, by placing a canary beside a real record. Fix: renumber canaries into the batch's sequence and draw ASR confidence from the clean range. The fix first reused real borrower ids (inheriting their preferences); caught in review.
+| | Incident: canaries were distinguishable |
+|:--|:--|
+| **Flaw** | Canary ids were salted hashes (`c_3fa9e01b2c`), real ones sequential (`c_000001`), and every canary turn had ASR confidence 0.97: a broken auditor could still look healthy |
+| **Found** | Writing the I12 runtime test: a canary placed beside a real record |
+| **Fix** | Number canaries in the batch's sequence; draw ASR confidence from the clean range |
+| **Second flaw** | The fix first reused real borrower ids, inheriting their preferences; caught in review |

@@ -1,6 +1,6 @@
 """The README and SUBMISSION.md stay true to the repository and the brief: the README's
-results table matches bench/results/, every image and local link exists, and SUBMISSION.md
-keeps the required header and sections within 800 words."""
+results table matches bench/results/, every image and local link in both files exists, and
+SUBMISSION.md keeps the required header and sections within 800 words."""
 
 import re
 from pathlib import Path
@@ -47,8 +47,9 @@ def test_render_refuses_a_readme_without_the_markers() -> None:
         render_tables.render("# no table here\n")
 
 
-def test_every_image_and_local_link_in_the_readme_exists() -> None:
-    targets = _local_targets(README.read_text(encoding="utf-8"))
+@pytest.mark.parametrize("doc", [README, SUBMISSION], ids=lambda doc: doc.name)
+def test_every_image_and_local_link_exists(doc: Path) -> None:
+    targets = _local_targets(doc.read_text(encoding="utf-8"))
     assert any(t.startswith("docs/assets/") for t in targets)
     missing = [t for t in targets if not (ROOT / t).exists()]
     assert missing == []
