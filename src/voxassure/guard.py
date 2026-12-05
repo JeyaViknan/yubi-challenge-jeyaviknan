@@ -31,7 +31,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from voxassure.context import CallContext
-from voxassure.pipeline import public_contacts
+from voxassure.pipeline import BatchInputs, account_for, public_contacts
 from voxassure.policy.compiler import CompiledPolicy, CompiledRule
 from voxassure.policy.dsl import FuzzyRule
 from voxassure.redact import PiiHit, detect_pii_in_turns, redact_turn
@@ -264,6 +264,7 @@ def _same_speaker_run(state: GuardState, turn: Turn) -> list[Turn]:
 class Replay:
     findings: tuple[Finding, ...]  # everything the guard's monitors reported
     decisions: tuple[Decision, ...]  # one per agent turn
+    checked: tuple[int, ...] = ()  # the agent turn each decision was made on
 
 
 def replay_call(
@@ -277,16 +278,41 @@ def replay_call(
     observed, agent turns are checked and then spoken whatever the decision."""
     state = guard.open(call, account, preference, preferences_supplied)
     decisions: list[Decision] = []
+    checked: list[int] = []
     for slot in timeline_order(call):
         if slot.event is not None:
             state = guard.observe_event(state, slot.event, slot.placed)
         elif slot.turn is not None and slot.turn.speaker is Speaker.AGENT:
             decision = guard.check_turn(state, slot.turn)
             decisions.append(decision)
+            checked.append(slot.turn.idx)
             state = decision.state
         elif slot.turn is not None:
             state = guard.observe_turn(state, slot.turn)
-    return Replay(tuple(state.findings() + guard.close(state)), tuple(decisions))
+    return Replay(tuple(state.findings() + guard.close(state)), tuple(decisions), tuple(checked))
+
+
+def stopped_lines(
+    policy: CompiledPolicy, batch: BatchInputs, call_ids: set[str]
+) -> dict[str, list[dict[str, Any]]]:
+    """For each call in `call_ids`, the recorded agent lines the guard would have stopped
+    before they were spoken: turn, rule, the guard's reason and what to say instead. The
+    calls must be the raw ones (the guard finds personal data itself)."""
+    guard = Guard(policy)
+    stopped: dict[str, list[dict[str, Any]]] = {}
+    for call in batch.calls:
+        if call.call_id not in call_ids:
+            continue
+        preference = batch.preferences.get(call.borrower_id or "")
+        replay = replay_call(
+            guard, call, account_for(call, batch.accounts), preference, batch.preferences_supplied
+        )
+        stopped[call.call_id] = [
+            {"turn": turn, "rule": decision.rule, "reason": decision.reason, "hint": decision.hint}
+            for turn, decision in zip(replay.checked, replay.decisions, strict=True)
+            if not decision.allow
+        ]
+    return stopped
 
 
 def guarded_rule_ids(policy: CompiledPolicy) -> frozenset[str]:

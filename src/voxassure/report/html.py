@@ -86,6 +86,7 @@ class ReportInputs:
     canaries: dict[str, Any] | None  # canary_report(), with its rows
     review_ids: frozenset[str]
     validation: ProfileCheck | None = None  # unlabelled runs: the policy's validation profile
+    guard: dict[str, list[dict[str, Any]]] | None = None  # lines the inline guard would stop
 
 
 def write_report(path: Path, inputs: ReportInputs) -> None:

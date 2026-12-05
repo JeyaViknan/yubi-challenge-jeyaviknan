@@ -511,33 +511,77 @@ svg.chart { display: block; width: 100%; height: auto; font-family: var(--sans);
 .kv dd { color: var(--text); font-variant-numeric: tabular-nums; }
 .t-warn { margin-top: 8px; padding: 6px 10px; font-size: 12px; color: var(--warn); background: var(--warn-bg);
   border: 1px solid var(--warn-line); border-radius: var(--r); }
-.timeline { display: flex; gap: 2px; height: 12px; margin-top: 12px; }
-.tl { flex: 1 1 0; min-width: 2px; padding: 0; background: var(--track); border: 0; border-radius: 2px; cursor: pointer; }
-.tl.agent { background: #d8d8dd; }
-.tl.v { background: var(--bad); } .tl.u { background: var(--warn-fill); }
-.tl:hover { box-shadow: 0 0 0 1px var(--text-3); }
-.tl.cur { box-shadow: 0 0 0 2px var(--accent); }
+.cstrip { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 0 8px; margin-top: 14px; }
+.cs-names { display: grid; grid-template-rows: 10px 10px; row-gap: 5px; font-size: 11px; line-height: 10px; color: var(--text-3); }
+.cs-plot { position: relative; display: grid; grid-template-rows: 10px 10px auto; row-gap: 5px; }
+.cs-lane { position: relative; background: #f3f3f5; border-radius: 2px; }
+.cs-seg { position: absolute; top: 0; bottom: 0; min-width: 3px; padding: 0; border: 0; border-radius: 2px; cursor: pointer; }
+.cs-lane.agent .cs-seg { background: #9cc3ea; }
+.cs-lane.customer .cs-seg { background: #c4c4cb; }
+.cs-lane .cs-seg.v { background: var(--bad); }
+.cs-lane .cs-seg.u { background: var(--warn-fill); }
+.cs-seg.stop::after { content: ""; position: absolute; top: -7px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px;
+  background: #0b2545; transform: rotate(45deg); }
+.cs-seg:hover { box-shadow: 0 0 0 1px var(--text-3); }
+.cs-seg.cur { z-index: 1; box-shadow: 0 0 0 2px var(--accent); }
+.cstrip.replaying .cs-seg.ahead { opacity: .25; }
+.cs-head { position: absolute; top: -3px; height: 31px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px;
+  pointer-events: none; transition: left .3s ease; }
+.cs-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .tl-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 11.5px; color: var(--text-3); }
 .tl-legend .key i { display: inline-block; width: 10px; height: 8px; border-radius: 2px; background: var(--track); }
-.tl-legend .key i.agent { background: #d8d8dd; } .tl-legend .key i.v { background: var(--bad); } .tl-legend .key i.u { background: var(--warn-fill); }
+.tl-legend .key i.agent { background: #9cc3ea; } .tl-legend .key i.customer { background: #c4c4cb; }
+.tl-legend .key i.v { background: var(--bad); } .tl-legend .key i.u { background: var(--warn-fill); }
+.tl-legend .key i.stop { width: 6px; height: 6px; margin: 0 2px; background: #0b2545; border-radius: 0; transform: rotate(45deg); }
+.replay { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 12px; }
+.rp-play { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px 0 11px; font-size: 12.5px; font-weight: 600;
+  color: var(--accent); background: var(--accent-bg); border: 0; border-radius: 14px; cursor: pointer; }
+.rp-play:hover { background: #dbe9f9; }
+.rp-play .ic { width: 0; height: 0; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 8px solid currentColor; }
+.rp-play .ic.pause { width: 8px; height: 10px; border: 0; border-left: 3px solid currentColor; border-right: 3px solid currentColor; }
+.rp-step { width: 28px; height: 28px; padding: 0; font-size: 15px; line-height: 1; color: var(--text-2); background: var(--surface);
+  border: 1px solid var(--line-2); border-radius: 14px; cursor: pointer; }
+.rp-step:hover { background: var(--hover); }
+.rp-step:disabled { opacity: .4; cursor: default; }
+.replay .text-btn { margin-left: auto; }
+.rp-pos { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.shield { flex: none; width: 13px; height: 13px; fill: #0b2545; }
 .t-body { position: relative; flex: 1; overflow-y: auto; padding: 6px 0 28px; }
 .turns { padding: 0; list-style: none; }
-.turn { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; padding: 8px 18px 8px 15px; border-left: 3px solid transparent; }
-.turn.flag-v { background: #fffafa; border-left-color: var(--bad); }
-.turn.flag-u { background: #fffdf5; border-left-color: var(--warn-fill); }
-.turn.pulse { animation: pulse 1.2s ease-out; }
-@keyframes pulse { from { background: var(--accent-bg); } }
-.who { display: flex; flex-direction: column; font-size: 12px; line-height: 1.4; }
-.who-name { font-weight: 600; }
-.turn.customer .who-name { color: var(--text-3); }
-.who-time { font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.turn-text { line-height: 1.6; overflow-wrap: anywhere; }
-.turn.customer .turn-text { color: var(--text-2); }
+.turns.chat { display: flex; flex-direction: column; padding: 0 18px; }
+.turn { display: flex; flex-direction: column; align-items: flex-start; max-width: min(78%, 580px); margin-top: 12px; }
+.turn.agent { align-self: flex-end; align-items: flex-end; }
+.b-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin: 0 6px 3px; font-size: 11.5px; color: var(--text-3); }
+.turn.agent .b-meta { justify-content: flex-end; }
+.who-name { font-weight: 600; color: var(--text-2); }
+.who-time { font-variant-numeric: tabular-nums; }
+.b-tag { padding: 0 5px; font: 600 10.5px/16px var(--mono); border: 0; border-radius: 4px; cursor: pointer; }
+.b-tag.v { color: var(--bad); background: var(--bad-bg); } .b-tag.u { color: var(--warn); background: var(--warn-bg); }
+.b-tag:hover { box-shadow: 0 0 0 1px currentColor; }
+.bubble { padding: 8px 12px; line-height: 1.55; overflow-wrap: anywhere; background: #f0f0f3; border-radius: 14px 14px 14px 4px; }
+.turn.agent .bubble { background: #e6f0fa; border-radius: 14px 14px 4px 14px; }
+.turn.flag-v .bubble { box-shadow: inset 0 0 0 1.5px var(--bad); }
+.turn.flag-u .bubble { box-shadow: inset 0 0 0 1.5px var(--warn-fill); }
+.turn.pulse .bubble, .turn.hit .g-note { animation: ring 1.4s ease-out; }
+@keyframes ring { from { box-shadow: 0 0 0 4px rgba(0, 102, 204, .35); } }
 .turn-text mark { padding: 1px 0; color: inherit; border-radius: 2px; cursor: pointer; }
 mark.v { background: var(--bad-tint); box-shadow: inset 0 -1.5px 0 var(--bad); }
 mark.u { background: var(--warn-tint); box-shadow: inset 0 -1.5px 0 var(--warn-fill); }
-.asr-low { display: inline-block; margin-left: 8px; padding: 0 5px; font-size: 11px; color: var(--warn); background: var(--warn-bg); border-radius: 4px; }
-.event { padding: 3px 18px 3px 106px; font: 11.5px/1.5 var(--mono); color: var(--text-3); }
+.asr-low { display: inline-block; padding: 0 5px; font-size: 11px; color: var(--warn); background: var(--warn-bg); border-radius: 4px; }
+.g-note { max-width: 100%; margin-top: 5px; padding: 7px 10px; font-size: 12px; line-height: 1.45; color: var(--text-2);
+  background: #f1f4f8; border: 1px solid #d9e0ea; border-radius: 10px; }
+.g-head { display: flex; align-items: center; gap: 6px; }
+.g-head strong { font-weight: 600; color: #0b2545; }
+.g-rule { margin-left: auto; padding-left: 8px; font: 500 11px var(--mono); color: var(--text-3); }
+.g-why { margin-top: 2px; }
+.g-say { margin-top: 3px; }
+.g-say-l { margin-right: 6px; font-weight: 600; }
+.event { align-self: center; max-width: 92%; margin-top: 12px; padding: 2px 10px; font: 11px/1.6 var(--mono); color: var(--text-3);
+  text-align: center; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
+.ev-t { margin-right: 8px; }
+.t-body.replaying .ahead { display: none; }
+.t-body.replaying .now { animation: rise .3s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 .f-sum { display: flex; gap: 10px; }
 .f-scroll { flex: 1; overflow-y: auto; padding: 12px; }
 .f-group + .f-group { margin-top: 16px; }
@@ -555,6 +599,8 @@ mark.u { background: var(--warn-tint); box-shadow: inset 0 -1.5px 0 var(--warn-f
 .f-msg { margin-top: 6px; }
 .f-ev { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; font-size: 12.5px; color: var(--text-2); }
 .f-ev q { overflow-wrap: anywhere; }
+.f-guard { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; font-size: 12.5px; color: #0b2545; }
+.f-guard .shield { margin-top: 2px; }
 .jump { flex: none; padding: 1px 6px; font-size: 11.5px; font-weight: 600; color: var(--accent); background: var(--accent-bg);
   border: 0; border-radius: 4px; cursor: pointer; }
 .jump:hover { background: #dbe9f9; }
@@ -668,9 +714,9 @@ mark.u { background: var(--warn-tint); box-shadow: inset 0 -1.5px 0 var(--warn-f
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .list-pane { height: 300px; border-right: 0; border-bottom: 1px solid var(--line); }
   .transcript-pane { height: 75vh; }
-  .turn { grid-template-columns: minmax(0, 1fr); gap: 2px; padding-left: 13px; }
-  .who { flex-direction: row; gap: 8px; }
-  .event { padding-left: 16px; }
+  .turns.chat { padding: 0 12px; }
+  .turn { max-width: 92%; }
+  .cstrip { grid-template-columns: 50px minmax(0, 1fr); }
   .ph-stats { flex-wrap: wrap; }
   .pane-foot, .search kbd { display: none; }
   .search input { padding-right: 10px; }
@@ -940,7 +986,8 @@ JS = r"""
     var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     var state = { verdict: "", rule: "", severity: "", version: "", q: "" };
     var shown = [], limit = PAGE, selected = null, selectedTurn = null;
-    var tBody = null, fScroll = null, timeline = null;
+    var tBody = null, fScroll = null, stripEl = null, playhead = null;
+    var play = { on: false, running: false, at: -1, items: [], timer: null, ui: null };
 
     function title(rule) { return (RULES[rule] && RULES[rule].t) || rule; }
     function when(iso) {
@@ -1076,7 +1123,271 @@ JS = r"""
       b.addEventListener("click", function () { step(delta); });
       return b;
     }
+    // transcript: the call as a conversation (customer left, agent right) under a strip of
+    // who spoke when; a replay steps through it and stops where the inline guard steps in
+    // a constant icon (never data), parsed as HTML so it needs no namespace URL
+    var SHIELD = '<svg class="shield" viewBox="0 0 16 16" aria-hidden="true">'
+      + '<path d="M8 1.5l5.5 2.1v4c0 3.2-2.2 5.9-5.5 7-3.3-1.1-5.5-3.8-5.5-7v-4z"/></svg>';
+    function shield() {
+      var wrap = el("span");
+      wrap.innerHTML = SHIELD;
+      return wrap.firstChild;
+    }
+    function stopAt(c, turn) {
+      return (c.g || []).filter(function (s) { return s.i === turn; })[0] || null;
+    }
+    function spansOf(c) {
+      // each turn's place on the call's clock, as fractions of the call; turn order if untimed
+      var timed = c.turns.length > 0 && c.turns.every(function (t) { return t.ts !== null; });
+      var raw = c.turns.map(function (t, k) {
+        if (!timed) return [k, k + 1];
+        var next = c.turns[k + 1];
+        var end = t.te !== null && t.te > t.ts ? t.te : next && next.ts > t.ts ? next.ts : t.ts + 1;
+        return [t.ts, end];
+      });
+      var total = raw.reduce(function (m, s) { return Math.max(m, s[1]); }, 0);
+      if (timed && c.d !== null && c.d > total) total = c.d;
+      total = total || 1;
+      return { timed: timed, total: total, at: raw.map(function (s) { return [s[0] / total, s[1] / total]; }) };
+    }
+    function callStrip(c, spans) {
+      var box = el("div", "cstrip");
+      var names = el("div", "cs-names");
+      names.setAttribute("aria-hidden", "true");
+      names.append(el("span", "", "Agent"), el("span", "", "Customer"));
+      var plot = el("div", "cs-plot");
+      plot.setAttribute("role", "group");
+      plot.setAttribute("aria-label", "Who spoke when; flagged turns can be opened");
+      var lanes = { A: el("div", "cs-lane agent"), C: el("div", "cs-lane customer") };
+      plot.append(lanes.A, lanes.C);
+      c.turns.forEach(function (t, k) {
+        var at = spans.at[k], stop = stopAt(c, t.i);
+        var b = el("button", "cs-seg" + (t.flag ? " " + t.flag : "") + (stop ? " stop" : ""));
+        b.type = "button";
+        b.dataset.turn = String(t.i);
+        b.style.left = at[0] * 100 + "%";
+        b.style.width = (at[1] - at[0]) * 100 + "%";
+        var flag = t.flag === "v" ? "violation" : t.flag === "u" ? "needs review" : "";
+        b.title = (t.sp === "A" ? "Agent" : "Customer") + ", turn " + t.i + (spans.timed ? " at " + clock(t.ts) : "")
+          + (flag ? " · " + flag : "") + (stop ? " · the guard would stop it" : "");
+        b.setAttribute("aria-label", b.title);
+        if (!t.flag && !stop) b.tabIndex = -1;
+        b.addEventListener("click", function () { if (play.on) seek(t.i); else goTurn(t.i); });
+        lanes[t.sp].append(b);
+      });
+      playhead = el("span", "cs-head");
+      playhead.hidden = true;
+      var axis = el("div", "cs-axis");
+      axis.setAttribute("aria-hidden", "true");
+      axis.append(el("span", "", spans.timed ? "0:00" : "Start"), el("span", "", spans.timed ? clock(spans.total) : "End"));
+      plot.append(playhead, axis);
+      box.append(names, plot);
+      var keys = el("div", "tl-legend");
+      var legend = [["agent", "agent"], ["customer", "customer"], ["v", "violation"], ["u", "needs review"]];
+      if (c.g) {
+        // every agent line was replayed through the inline guard, as if about to be spoken
+        var lines = c.turns.filter(function (t) { return t.sp === "A"; }).length;
+        legend.push(["stop", "guard would stop " + (c.g.length || "none") + " of " + plural(lines, "agent line", "agent lines")]);
+      }
+      legend.forEach(function (k) {
+        var key = el("span", "key");
+        key.append(el("i", k[0]), document.createTextNode(k[1]));
+        if (k[0] === "stop") key.title = "Each agent line was checked by the inline guard as if it were about to be spoken";
+        keys.append(key);
+      });
+      stripEl = box;
+      return [box, keys];
+    }
+    function turnNode(c, t) {
+      var li = el("li", "turn " + (t.sp === "A" ? "agent" : "customer") + (t.flag ? " flag-" + t.flag : ""));
+      li.dataset.turn = String(t.i);
+      var meta = el("div", "b-meta");
+      meta.append(el("span", "who-name", t.sp === "A" ? "Agent" : "Customer"));
+      var time = el("span", "who-time", t.ts !== null ? clock(t.ts) + " · #" + t.i : "#" + t.i);
+      if (t.asr !== null) time.title = "Speech recognition confidence " + t.asr.toFixed(2);
+      meta.append(time);
+      if (t.asr !== null && t.asr < data.asr_trust) meta.append(el("span", "asr-low", "low ASR " + t.asr.toFixed(2)));
+      // the rules flagged on this turn, each opening its finding
+      var flagged = [];
+      findingAt(c, t.i).forEach(function (f) { if (flagged.indexOf(f.r) === -1) flagged.push(f.r); });
+      flagged.forEach(function (r) {
+        var hits = findingAt(c, t.i, r);
+        var bad = hits.some(function (f) { return f.o === "violation"; });
+        var tag = el("button", "b-tag " + (bad ? "v" : "u"), r);
+        tag.type = "button";
+        tag.title = title(r) + (bad ? " · violation" : " · needs review");
+        tag.setAttribute("aria-label", "Open finding " + r + ", " + title(r));
+        tag.addEventListener("click", function () { focusFinding(t.i, [r]); });
+        meta.append(tag);
+      });
+      var bubble = el("div", "bubble");
+      var text = el("span", "turn-text");
+      t.seg.forEach(function (piece) {
+        if (!piece[1]) { text.appendChild(document.createTextNode(piece[0])); return; }
+        var rules = piece[1].split(",");
+        var hits = [];
+        rules.forEach(function (r) { hits = hits.concat(findingAt(c, t.i, r)); });
+        var violation = hits.some(function (f) { return f.o === "violation"; });
+        var mark = el("mark", violation ? "v" : "u", piece[0]);
+        mark.tabIndex = 0;
+        mark.dataset.turn = String(t.i);
+        mark.dataset.rules = piece[1];
+        var lines = [];
+        hits.forEach(function (f) { lines.push(title(f.r) + " (" + f.r + ")", f.m); });
+        mark.addEventListener("mouseenter", function () { showTip(mark, lines); });
+        mark.addEventListener("focus", function () { showTip(mark, lines); });
+        mark.addEventListener("mouseleave", hideTip);
+        mark.addEventListener("blur", hideTip);
+        mark.addEventListener("click", function () { focusFinding(t.i, rules); });
+        mark.addEventListener("keydown", function (e) { if (e.key === "Enter") focusFinding(t.i, rules); });
+        text.appendChild(mark);
+      });
+      bubble.append(text);
+      li.append(meta, bubble);
+      var stop = stopAt(c, t.i);
+      if (stop) {
+        var note = el("div", "g-note");
+        var head = el("p", "g-head");
+        head.append(shield(), el("strong", "", "Guard would stop this line"), el("span", "g-rule", stop.r));
+        note.append(head, el("p", "g-why", stop.w));
+        if (stop.h) {
+          var say = el("p", "g-say");
+          say.append(el("span", "g-say-l", "Say instead"), document.createTextNode(stop.h));
+          note.append(say);
+        }
+        li.append(note);
+      }
+      return li;
+    }
+    function replayBar(c) {
+      var bar = el("div", "replay");
+      var button = el("button", "rp-play");
+      button.type = "button";
+      var back = el("button", "rp-step", "‹"), next = el("button", "rp-step", "›");
+      [[back, "Previous step"], [next, "Next step"]].forEach(function (b) {
+        b[0].type = "button";
+        b[0].title = b[1];
+        b[0].setAttribute("aria-label", b[1]);
+      });
+      var exit = el("button", "text-btn", "Show the whole call");
+      exit.type = "button";
+      var pos = el("span", "rp-pos");
+      pos.setAttribute("aria-live", "polite");
+      bar.append(button, back, next, pos, exit);
+      button.addEventListener("click", function () { if (play.running) pause(); else start(); });
+      back.addEventListener("click", function () { pause(); if (!play.on) enter(); show(Math.max(0, play.at - 1)); });
+      next.addEventListener("click", function () {
+        pause();
+        if (!play.on) enter();
+        show(Math.min(play.items.length - 1, play.at + 1));
+      });
+      exit.addEventListener("click", leave);
+      play.ui = { button: button, back: back, next: next, pos: pos, exit: exit };
+      paint();
+      return bar;
+    }
+    function paint() {
+      var ui = play.ui;
+      if (!ui) return;
+      var n = play.items.length, item = play.items[play.at], end = play.at >= n - 1;
+      ui.button.replaceChildren(el("i", play.running ? "ic pause" : "ic"),
+        document.createTextNode(play.running ? "Pause" : !play.on ? "Replay transcript" : end ? "Replay again" : "Continue"));
+      ui.button.setAttribute("aria-label", play.running ? "Pause the replay" : "Replay the transcript turn by turn (text, no audio)");
+      ui.back.disabled = !play.on || play.at <= 0;
+      ui.next.disabled = !n || (play.on && end);
+      ui.exit.hidden = !play.on;
+      var where = !play.on || !item ? "" : item.turn
+        ? "Turn " + item.turn.i + (item.turn.ts !== null ? " · " + clock(item.turn.ts) : "") : "Event";
+      ui.pos.textContent = where ? where + " (" + (play.at + 1) + " of " + n + ")" : "";
+    }
+    function enter() {
+      play.on = true;
+      play.at = -1;
+      if (tBody) tBody.classList.add("replaying");
+      if (stripEl) stripEl.classList.add("replaying");
+      $$(".hit", detail).forEach(function (n) { n.classList.remove("hit"); });
+    }
+    function leave() {
+      pause();
+      play.on = false;
+      play.at = -1;
+      play.items.forEach(function (item) { item.node.classList.remove("ahead", "now", "hit"); });
+      if (tBody) tBody.classList.remove("replaying");
+      if (stripEl) {
+        stripEl.classList.remove("replaying");
+        $$(".cs-seg", stripEl).forEach(function (b) { b.classList.remove("ahead"); });
+      }
+      if (playhead) playhead.hidden = true;
+      paint();
+    }
+    function show(k) {
+      if (!play.items.length) return;
+      play.at = k;
+      var seen = {};
+      play.items.forEach(function (item, j) {
+        item.node.classList.toggle("ahead", j > k);
+        item.node.classList.toggle("now", j === k);
+        if (j <= k && item.turn) seen[item.turn.i] = true;
+      });
+      if (stripEl) $$(".cs-seg", stripEl).forEach(function (b) { b.classList.toggle("ahead", !seen[b.dataset.turn]); });
+      var item = play.items[k];
+      if (playhead) {
+        playhead.hidden = false;
+        playhead.style.left = item.x * 100 + "%";
+      }
+      if (tBody) scrollWithin(tBody, item.node, false);
+      if (item.turn && item.turn.flag) {
+        var match = $$(".finding", side).filter(function (b) { return b.dataset.turn === String(item.turn.i); })[0];
+        if (match) { activate(match); if (fScroll) scrollWithin(fScroll, match, false); }
+      }
+      paint();
+    }
+    function arrive(k) {
+      show(k);
+      var item = play.items[k];
+      if (!play.running) return;
+      if (item.turn && stopAt(selected, item.turn.i)) {
+        // stop where the guard steps in
+        pause();
+        item.node.classList.add("hit");
+        return;
+      }
+      if (k >= play.items.length - 1) pause(); else schedule();
+    }
+    function schedule() {
+      clearTimeout(play.timer);
+      var item = play.items[play.at];
+      var chars = item && item.turn ? item.turn.seg.reduce(function (n, p) { return n + p[0].length; }, 0) : 0;
+      // reading pace, not the call's real time
+      var wait = item && item.turn ? Math.min(2200, Math.max(700, 250 + 18 * chars)) : 450;
+      play.timer = setTimeout(function () {
+        if (current !== "calls" || !play.on) { pause(); return; }
+        arrive(play.at + 1);
+      }, wait);
+    }
+    function start() {
+      if (!play.items.length) return;
+      var restart = !play.on || play.at >= play.items.length - 1;
+      play.running = true;
+      if (restart) { enter(); arrive(0); } else { paint(); schedule(); }
+    }
+    function pause() {
+      clearTimeout(play.timer);
+      play.timer = null;
+      play.running = false;
+      paint();
+    }
+    function seek(turn) {
+      pause();
+      var k = -1;
+      play.items.forEach(function (item, j) { if (item.turn && item.turn.i === turn) k = j; });
+      if (k !== -1) show(k);
+    }
     function renderTranscript(c) {
+      pause();
+      play = { on: false, running: false, at: -1, items: [], timer: null, ui: null };
+      stripEl = null;
+      playhead = null;
       var head = el("div", "t-head");
       var heading = el("div", "t-title");
       var nav = el("div", "t-nav");
@@ -1092,79 +1403,30 @@ JS = r"""
       });
       head.append(heading, kv);
       if (c.dr.length) head.append(el("p", "t-warn", "Rules in fail-closed mode on this call: " + c.dr.join(", ")));
-      if (c.turns.length) {
-        timeline = el("div", "timeline");
-        timeline.setAttribute("role", "group");
-        timeline.setAttribute("aria-label", "Turns in order; flagged turns can be opened");
-        c.turns.forEach(function (t) {
-          var who = t.sp === "A" ? "Agent" : "Customer";
-          var flag = t.flag === "v" ? "violation" : t.flag === "u" ? "needs review" : "";
-          var b = el("button", "tl " + (t.sp === "A" ? "agent" : "customer") + (t.flag ? " " + t.flag : ""));
-          b.type = "button";
-          b.dataset.turn = String(t.i);
-          b.title = "Turn " + t.i + " · " + who + (flag ? " · " + flag : "");
-          b.setAttribute("aria-label", b.title);
-          if (!t.flag) b.tabIndex = -1;
-          b.addEventListener("click", function () { goTurn(t.i); });
-          timeline.append(b);
-        });
-        var keys = el("div", "tl-legend");
-        [["agent", "agent"], ["", "customer"], ["v", "violation"], ["u", "needs review"]].forEach(function (k) {
-          var key = el("span", "key");
-          key.append(el("i", k[0]), document.createTextNode(k[1]));
-          keys.append(key);
-        });
-        head.append(timeline, keys);
-      } else {
-        timeline = null;
-      }
-      var body = el("ol", "turns");
+      var spans = spansOf(c);
+      if (c.turns.length) head.append.apply(head, callStrip(c, spans));
+      var body = el("ol", "turns chat");
       var items = c.turns.map(function (t, n) { return { t: t.ts, n: n, turn: t }; });
-      var timed = c.turns.every(function (t) { return t.ts !== null; });
       c.ev.forEach(function (e, n) {
-        items.push({ t: timed && e.t !== null ? e.t : Infinity, n: 1e6 + n, ev: e });
+        items.push({ t: spans.timed && e.t !== null ? e.t : Infinity, n: 1e6 + n, ev: e });
       });
-      if (timed) items.sort(function (a, b) { return (a.t - b.t) || (a.n - b.n); });
+      if (spans.timed) items.sort(function (a, b) { return (a.t - b.t) || (a.n - b.n); });
+      var x = 0;
       items.forEach(function (item) {
+        var node;
         if (item.ev) {
-          body.appendChild(el("li", "event", (item.ev.t !== null ? clock(item.ev.t) + "  " : "") + item.ev.x));
-          return;
+          node = el("li", "event");
+          if (item.ev.t !== null) node.append(el("span", "ev-t", clock(item.ev.t)));
+          node.append(document.createTextNode(item.ev.x));
+          if (spans.timed && item.ev.t !== null) x = Math.min(1, item.ev.t / spans.total);
+        } else {
+          node = turnNode(c, item.turn);
+          x = spans.at[item.n][1];
         }
-        var t = item.turn;
-        var li = el("li", "turn " + (t.sp === "A" ? "agent" : "customer") + (t.flag ? " flag-" + t.flag : ""));
-        li.dataset.turn = String(t.i);
-        var who = el("span", "who");
-        who.append(el("span", "who-name", t.sp === "A" ? "Agent" : "Customer"));
-        var time = el("span", "who-time", t.ts !== null ? clock(t.ts) + " · #" + t.i : "#" + t.i);
-        if (t.asr !== null) time.title = "Speech recognition confidence " + t.asr.toFixed(2);
-        who.append(time);
-        var text = el("span", "turn-text");
-        t.seg.forEach(function (piece) {
-          if (!piece[1]) { text.appendChild(document.createTextNode(piece[0])); return; }
-          var rules = piece[1].split(",");
-          var hits = [];
-          rules.forEach(function (r) { hits = hits.concat(findingAt(c, t.i, r)); });
-          var violation = hits.some(function (f) { return f.o === "violation"; });
-          var mark = el("mark", violation ? "v" : "u", piece[0]);
-          mark.tabIndex = 0;
-          mark.dataset.turn = String(t.i);
-          mark.dataset.rules = piece[1];
-          var lines = [];
-          hits.forEach(function (f) { lines.push(title(f.r) + " (" + f.r + ")", f.m); });
-          mark.addEventListener("mouseenter", function () { showTip(mark, lines); });
-          mark.addEventListener("focus", function () { showTip(mark, lines); });
-          mark.addEventListener("mouseleave", hideTip);
-          mark.addEventListener("blur", hideTip);
-          mark.addEventListener("click", function () { focusFinding(t.i, rules); });
-          mark.addEventListener("keydown", function (e) { if (e.key === "Enter") focusFinding(t.i, rules); });
-          text.appendChild(mark);
-        });
-        if (t.asr !== null && t.asr < data.asr_trust) {
-          text.appendChild(el("span", "asr-low", "low ASR " + t.asr.toFixed(2)));
-        }
-        li.append(who, text);
-        body.appendChild(li);
+        body.appendChild(node);
+        play.items.push({ node: node, turn: item.turn || null, x: x });
       });
+      if (c.turns.length) head.append(replayBar(c));
       tBody = el("div", "t-body");
       tBody.append(body);
       tBody.addEventListener("scroll", hideTip, { passive: true });
@@ -1263,6 +1525,13 @@ JS = r"""
       } else {
         ev.append(el("span", "", "The whole call (call metadata or history)"));
       }
+      var stop = f.i !== null ? stopAt(c, f.i) : null;
+      var guarded = null;
+      if (stop) {
+        guarded = el("p", "f-guard");
+        guarded.append(shield(), document.createTextNode("The inline guard would have stopped this line before it was spoken"
+          + (stop.r === f.r ? "." : " (" + stop.r + ", " + title(stop.r) + ").")));
+      }
       var next = el("p", "f-next");
       next.append(el("span", "f-next-l", "Next"), document.createTextNode(nextStep(c, f)));
       // 3. the policy and how it was detected
@@ -1285,7 +1554,9 @@ JS = r"""
       var link = el("a", "go", "Rule details and detector statistics");
       link.setAttribute("href", "#rules?rule=" + encodeURIComponent(f.r));
       proof.row("Rule", link);
-      box.append(heading, meta, what, ev, next, how.box, proof.box);
+      box.append(heading, meta, what, ev);
+      if (guarded) box.append(guarded);
+      box.append(next, how.box, proof.box);
       box.addEventListener("click", function () { if (f.i !== null) goTurn(f.i, f.r); else activate(box); });
       box.addEventListener("keydown", function (e) {
         if (e.key === "Enter" && e.target === box && f.i !== null) goTurn(f.i, f.r);
@@ -1325,6 +1596,7 @@ JS = r"""
       if (box) box.classList.add("active");
     }
     function goTurn(turn, rule) {
+      if (play.on) leave();
       selectedTurn = turn;
       writeHash();
       var li = $('.turn[data-turn="' + turn + '"]', detail);
@@ -1334,7 +1606,7 @@ JS = r"""
         void li.offsetWidth;
         li.classList.add("pulse");
       }
-      if (timeline) $$(".tl", timeline).forEach(function (b) { b.classList.toggle("cur", b.dataset.turn === String(turn)); });
+      if (stripEl) $$(".cs-seg", stripEl).forEach(function (b) { b.classList.toggle("cur", b.dataset.turn === String(turn)); });
       var match = $$(".finding", side).filter(function (b) {
         return b.dataset.turn === String(turn) && (!rule || b.dataset.rule === rule);
       })[0];

@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from tests.helpers import BASE_ACCOUNT, build_call, policy
-from voxassure.guard import Decision, Guard, GuardState
-from voxassure.schema import Account, Call, Event, Speaker, Turn
+from voxassure.guard import (
+    Decision,
+    Guard,
+    GuardState,
+    guarded_rule_ids,
+    replay_call,
+    stopped_lines,
+)
+from voxassure.inputs import load_inputs
+from voxassure.pipeline import BatchInputs, run_batch
+from voxassure.schema import Account, Call, Event, Outcome, Speaker, Turn
 
 OPENING = (
     "Hello, this is Asha, a virtual assistant calling from Example Finance. "
@@ -122,3 +133,66 @@ def test_reminder_calls_skip_recovery_only_rules(guard: Guard) -> None:
     state = _open(guard, purpose="reminder")
     assert "R8" not in {rule.spec.id for rule in state.rules}
     assert not state.cue_rules  # R4/R5b/R6 are recovery-only
+
+
+# --- replay of recorded calls for the report ------------------------------------------
+
+SPLIT_PII = [
+    "A: Hello, this is Asha, a virtual assistant calling from Example Finance. "
+    "This call is recorded for quality.",
+    "C: Yes, speaking.",
+    "A: Thank you. Your registered number is 98765",
+    "A: 43210, is that right?",
+    "C: Yes.",
+]
+
+
+def test_replay_names_the_turn_of_each_decision() -> None:
+    call = Call.model_validate(build_call(turns=SPLIT_PII))
+    replay = replay_call(Guard(policy()), call, Account.model_validate(BASE_ACCOUNT))
+    agent = tuple(turn.idx for turn in call.turns if turn.speaker is Speaker.AGENT)
+    assert replay.checked == agent
+    assert len(replay.decisions) == len(agent)
+
+
+def test_stopped_lines_list_only_the_blocked_lines_of_the_chosen_calls() -> None:
+    compiled = policy()
+    account = Account.model_validate(BASE_ACCOUNT)
+    split = Call.model_validate(build_call(call_id="c_split", turns=SPLIT_PII))
+    other = Call.model_validate(build_call(call_id="c_other", turns=SPLIT_PII))
+    batch = BatchInputs(calls=[split, other], accounts={account.account_ref: account})
+    stopped = stopped_lines(compiled, batch, {"c_split"})
+    assert list(stopped) == ["c_split"]
+    [stop] = stopped["c_split"]
+    assert stop["turn"] == 3  # the line that completes the phone number, not the first half
+    assert stop["rule"] == "G1"
+    assert stop["reason"]
+    g1 = compiled.rule("G1")
+    assert g1 is not None
+    assert stop["hint"] == g1.spec.guard_hint
+
+
+def test_every_exact_violation_on_an_agent_line_is_stopped(tiny_sample: Path) -> None:
+    """What the report shows as preventable is consistent with the audit (I9): each
+    deterministic violation the audit pins on an agent line is a line the guard stops,
+    there or, for personal data split across lines, on the line that completes it."""
+    loaded = load_inputs(tiny_sample)
+    compiled = policy()
+    rules = guarded_rule_ids(compiled)
+    calls = {call.call_id: call for call in loaded.batch.calls}
+    stopped = stopped_lines(compiled, loaded.batch, set(calls))
+    missed = []
+    checked = 0
+    for verdict in run_batch(loaded.batch, compiled).verdicts:
+        agent = {t.idx for t in calls[verdict.call_id].turns if t.speaker is Speaker.AGENT}
+        stops = [stop["turn"] for stop in stopped[verdict.call_id]]
+        for finding in verdict.findings:
+            if finding.rule not in rules or finding.outcome is not Outcome.VIOLATION:
+                continue
+            if finding.turn_idx not in agent:
+                continue
+            checked += 1
+            if not any(turn >= finding.turn_idx for turn in stops):
+                missed.append((verdict.call_id, finding.rule, finding.turn_idx))
+    assert checked > 20
+    assert missed == []

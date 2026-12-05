@@ -33,6 +33,7 @@ from voxassure.auditlog import write_log
 from voxassure.canonical import canonical_json, sha256_hex, write_json, write_jsonl
 from voxassure.eval.metrics import evaluate, load_labels
 from voxassure.fuzzy.economics import CALLS_PER_DAY, judge_tokens, tokens_per_day
+from voxassure.guard import stopped_lines
 from voxassure.incidents import incident_records
 from voxassure.ingest import IngestResult
 from voxassure.inputs import LoadedInputs, load_inputs
@@ -130,8 +131,11 @@ def run(options: RunOptions, policy: CompiledPolicy) -> RunOutcome:
     statement["audit_log"] = {"records": len(records), "head": head}
     write_json(out / "assurance.json", statement)
     review_ids = frozenset(v.call_id for v in sample)
+    # The report replays each call through the inline guard: which recorded agent lines it
+    # would have stopped before they were spoken. Presentation only; no verdict changes.
+    guarded = stopped_lines(policy, loaded.batch, business_ids)
     report = ReportInputs(
-        statement, metrics, verdicts, redacted, policy, canaries, review_ids, validation
+        statement, metrics, verdicts, redacted, policy, canaries, review_ids, validation, guarded
     )
     write_report(out / "report.html", report)
     exit_code = EXIT_DEGRADED if options.strict and statement["health"] == "DEGRADED" else 0

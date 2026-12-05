@@ -210,3 +210,42 @@ def test_drift_rows_put_the_alarm_first_on_a_shared_scale() -> None:
     assert rows == ["bad", ""]  # the alarm first; R2 fell, so it is neither alarm nor rise
     assert ">20%<" in html  # scale rounded up from the top rate, 17.7%
     assert "86 calls · 5.1 h" in html
+
+
+def test_calls_carry_the_lines_the_guard_would_stop(tiny_run: Path) -> None:
+    match = DATA.search(_page(tiny_run))
+    assert match is not None
+    calls = json.loads(match.group(1))["calls"]
+    stops = [stop for call in calls for stop in call["g"]]
+    assert stops, "the tiny sample has lines the guard stops"
+    for call in calls:
+        agent = {turn["i"] for turn in call["turns"] if turn["sp"] == "A"}
+        assert {stop["i"] for stop in call["g"]} <= agent  # only agent lines are checked
+    assert all(stop["w"].endswith(".") and stop["h"] for stop in stops)
+    assert all(turn["te"] is None or turn["te"] >= turn["ts"] for c in calls for turn in c["turns"])
+
+
+def test_guard_stops_read_as_sentences() -> None:
+    verdict = audit_one(build_call())
+    call = Call.model_validate(build_call())
+    stopped = [
+        {"turn": 0, "rule": "R6", "reason": "T1 cue 'third_party_mention' in the proposed line",
+         "hint": "Do not discuss the debt with anyone but the borrower."},
+        {"turn": 2, "rule": "G1", "reason": "agent turn contains 'pii'", "hint": "Do not read it."},
+    ]  # fmt: skip
+    data = call_data(verdict, call, stopped=stopped)
+    assert [stop["w"] for stop in data["g"]] == [
+        "The line has third party mention cue words.",
+        "Agent turn contains PII.",
+    ]
+    assert call_data(verdict, call)["g"] is None  # guard not replayed: nothing claimed
+
+
+def test_events_read_as_plain_notes() -> None:
+    events = [
+        {"type": "tool_call", "name": "verify_identity", "result": "success"},
+        {"type": "sms_sent"},
+    ]
+    call = Call.model_validate(build_call(events=events))
+    notes = [event["x"] for event in call_data(audit_one(build_call()), call)["ev"]]
+    assert notes == ["Tool call · verify identity · success", "SMS sent"]

@@ -24,7 +24,9 @@ MAX_EXPLORER_CALLS = 3000
 # The cascade writes its classifier score into the finding message ("T2 score 0.956 ...").
 CASCADE_SCORE = re.compile(r"\bT2 score (\d+(?:\.\d+)?)")
 SNAKE = re.compile(r"'?\b([a-z]+(?:_[a-z]+)+|pii)\b'?")
-PLAIN_WORDS = {"pii": "PII"}
+PLAIN_WORDS = {"pii": "PII", "sms": "SMS"}
+# The guard's T1 screen for a language-model rule ("T1 cue 'threat_cue' in the proposed line").
+GUARD_CUE = re.compile(r"^T1 cue '([a-z_]+)' in the proposed line$")
 
 
 def _priority(verdict: Verdict, review_ids: frozenset[str]) -> int:
@@ -70,8 +72,15 @@ def segments(text: str, spans: list[tuple[int, int, str]]) -> list[list[str]]:
 
 
 def _event_text(event: Any) -> str:
-    parts = (event.type, event.name or "", event.result or "", f"by {event.by}" if event.by else "")
-    return " ".join(part for part in parts if part)
+    """A tool event as a short note: 'Tool call · verify identity · success'."""
+    words = [_words(event.type), _words(event.name or ""), event.result or ""]
+    parts = [part for part in words if part] + ([f"by {event.by}"] if event.by else [])
+    text = " · ".join(parts)
+    return text[:1].upper() + text[1:]
+
+
+def _words(name: str) -> str:
+    return " ".join(PLAIN_WORDS.get(word, word) for word in name.split("_") if word)
 
 
 def _flag(outcomes: set[str]) -> str:
@@ -117,12 +126,24 @@ def what_happened(finding: Finding, band: tuple[float, float] | None, certainty:
     return text
 
 
+def guard_reason(reason: str) -> str:
+    """Why the inline guard would stop a line, in reading form."""
+    cue = GUARD_CUE.match(reason)
+    if cue is None:
+        return _plain(reason)
+    words = cue.group(1).removesuffix("_cue").replace("_", " ")
+    return f"The line has {words} cue words."
+
+
 def call_data(
     verdict: Verdict,
     call: Call,
     bands: dict[str, tuple[float, float]] | None = None,
     certainty: float = 0.8,
+    stopped: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    """One call for the Calls page. `stopped` lists the agent lines the inline guard would
+    have stopped (guard.stopped_lines); None if the guard was not replayed."""
     bands = bands or {}
     spans: dict[int, list[tuple[int, int, str]]] = {}
     flagged: dict[int, set[str]] = {}
@@ -139,6 +160,7 @@ def call_data(
             "sp": "A" if turn.speaker is Speaker.AGENT else "C",
             "seg": segments(turn.text, spans.get(turn.idx, [])),
             "ts": turn.t_start,
+            "te": turn.t_end,
             "asr": turn.asr_conf,
             "flag": _flag(flagged.get(turn.idx, set())),
         }
@@ -176,7 +198,13 @@ def call_data(
         ],
         "turns": turns,
         "ev": [{"t": event.t, "x": _event_text(event)} for event in call.events or ()],
+        "g": None if stopped is None else [_stop(stop) for stop in stopped],
     }
+
+
+def _stop(stop: dict[str, Any]) -> dict[str, Any]:
+    reason = guard_reason(stop["reason"])
+    return {"i": stop["turn"], "r": stop["rule"], "w": reason, "h": stop["hint"]}
 
 
 def _score(message: str) -> float | None:
@@ -211,8 +239,17 @@ def explorer_data(r: ReportInputs) -> dict[str, Any]:
         "asr_trust": r.policy.pack.defaults.asr_trust,
         "total": len(r.verdicts),
         "rules": rules,
-        "calls": [call_data(v, r.calls[v.call_id], bands, certainty) for v in picked],
+        "calls": [
+            call_data(v, r.calls[v.call_id], bands, certainty, _stopped(r, v.call_id))
+            for v in picked
+        ],
     }
+
+
+def _stopped(r: ReportInputs, call_id: str) -> list[dict[str, Any]] | None:
+    if r.guard is None:
+        return None
+    return r.guard.get(call_id, [])
 
 
 def calls_page(r: ReportInputs) -> str:
