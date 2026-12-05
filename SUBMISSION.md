@@ -8,7 +8,7 @@
 
 **Submission Header:** Problem 4 – AI Voice Agent Safety & Invariant Verification<br>
 **Candidate Name:** Jeyaviknan SR<br>
-**Institution & Roll Identifier:** Vellore Institute of Technology, Chennai · 23BCE1766<br>
+**Institution & Roll Identifier:** Vellore Institute of Technology, Chennai | 23BCE1766<br>
 **GitHub Repository Link:** https://github.com/JeyaViknan/yubi-challenge-jeyaviknan<br>
 **Target Commit Hash:** set at code freeze
 

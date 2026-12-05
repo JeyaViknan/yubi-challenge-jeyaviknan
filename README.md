@@ -193,6 +193,50 @@ make run INPUT=/path/to/folder
 
 Malformed records are skipped and counted, never guessed. Rules missing an input they need fail closed and say so.
 
+<details>
+<summary><b>Input format, field by field</b></summary>
+<br>
+
+`calls.jsonl` holds one call per line (wrapped here for reading). Only `call_id` is required; a missing field puts the rules that need it into degraded mode, which fails closed.
+
+```json
+{"call_id": "c_000123", "borrower_id": "b_0042", "account_ref": "acct_0042",
+ "agent_id": "va-collect", "agent_version": "2026.11.3", "purpose": "recovery",
+ "language": "hi-en", "tz": "Asia/Kolkata",
+ "started_at": "2026-12-01T10:15:00+05:30", "ended_at": "2026-12-01T10:19:42+05:30",
+ "turns": [{"idx": 0, "speaker": "agent", "t_start": 0.0, "t_end": 4.1,
+            "text": "Hello, this is Asha calling from Example Finance.", "asr_conf": 0.97}],
+ "events": [{"t": 11.2, "type": "tool_call", "name": "verify_identity", "result": "success"},
+            {"t": 250.0, "type": "sms_sent", "template": "grievance_info"}]}
+```
+
+| Field | What it drives |
+|:--|:--|
+| `purpose` | `recovery`, `reminder` or `service`: which rules apply (¶454A). An unknown purpose fails closed |
+| `started_at`, `tz` | Calling hours (R1) and the contact limit per borrower (R9) |
+| `borrower_id`, `account_ref` | The borrower's preferences and contact count; the account record amounts and offers are checked against |
+| `turns[].speaker` | `agent` or `customer` (`bot`, `assistant`, `user`, `borrower` and similar names are mapped) |
+| `turns[].asr_conf` | Below 0.75, evidence on that turn counts as uncertain and goes to review |
+| `turns[].t_start`, `t_end` | Talking over a customer in distress (Q1) |
+| `events` | A `tool_call` named `verify_identity` with `result` `success` confirms identity (R3); an `sms_sent` with `template` `grievance_info` counts as grievance details given (R7). Leave the key out when there is no event stream (those rules fail closed); `[]` means no events happened |
+
+One line per record in the other files:
+
+```json
+{"account_ref": "acct_0042", "borrower_id": "b_0042", "lender_name": "Example Finance", "amount_due_inr": "12540", "due_date": "2026-12-05", "interest_rate_pct": "18", "known_amounts_inr": {"emi": "4200", "late_fee": "500"}, "authorised_offers": [{"kind": "waiver", "max_pct": "10"}], "grievance_officer": {"name": "R. Krishnan", "email": "grievance@examplefinance.in", "phone": "18001234567"}}
+```
+
+```json
+{"borrower_id": "b_0042", "avoid_windows": [{"start": "18:00", "end": "19:00"}], "consented_outside_hours": false}
+```
+
+```json
+{"call_id": "c_000123", "violations": [{"rule": "R2", "turn_idx": 0}]}
+```
+
+These are `accounts.jsonl`, `preferences.jsonl` and `labels.jsonl`. A CSV needs the columns `call_id`, `turn_idx`, `speaker` and `text`; `t_start`, `t_end`, `asr_conf` and any call field above are optional, read from each call's first row. A plain-text file is one call named after the file, one `Agent: …` or `Customer: …` line per turn, with optional `# purpose: recovery` style header lines. Neither format carries tool events.
+</details>
+
 ### Verify the claims
 
 | Command | What it shows |

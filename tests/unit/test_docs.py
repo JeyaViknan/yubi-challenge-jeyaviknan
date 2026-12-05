@@ -2,11 +2,14 @@
 results table matches bench/results/, every image and local link in both files exists, and
 SUBMISSION.md keeps the required header and sections within 800 words."""
 
+import json
 import re
 from pathlib import Path
 
 import pytest
 from scripts import render_tables, wordcount
+
+from voxassure.schema import Account, Call, Label, Preference
 
 ROOT = Path(__file__).resolve().parents[2]
 README = ROOT / "README.md"
@@ -69,3 +72,26 @@ def test_submission_has_the_header_and_sections_in_order() -> None:
     assert tuple(fields) == HEADER_FIELDS
     headings = re.findall(r"^## (.+)$", text, flags=re.MULTILINE)
     assert tuple(headings) == SECTIONS
+
+
+def test_the_readme_input_examples_match_the_schema() -> None:
+    """Every JSON example in the README's input format parses into the model it shows."""
+    blocks = re.findall(r"```json\n(.*?)```", README.read_text(encoding="utf-8"), re.DOTALL)
+    shown: set[str] = set()
+    for block in blocks:
+        record = json.loads(block)
+        if "turns" in record:
+            call = Call.model_validate(record)
+            assert call.events is not None
+            assert call.turns
+            shown.add("call")
+        elif "lender_name" in record:
+            Account.model_validate(record)
+            shown.add("account")
+        elif "avoid_windows" in record:
+            Preference.model_validate(record)
+            shown.add("preference")
+        elif "violations" in record:
+            Label.model_validate(record)
+            shown.add("label")
+    assert shown == {"call", "account", "preference", "label"}
