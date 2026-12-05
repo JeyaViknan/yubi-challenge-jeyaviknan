@@ -344,50 +344,73 @@ def _drift(r: ReportInputs) -> str:
             pid="drift-title",
         )
     alarms = [a for a in drift["alarms"] if a["alarm"]]
-    if not alarms:
-        return panel(
-            "Drift alarms",
-            f'<p class="ok-text">No alarms across {len(drift["checked"])} version-rule pairs.'
-            f"</p>{method}",
-            pid="drift-title",
-        )
-    rows = []
-    for alarm in alarms:
-        info = rule_info(r.policy, alarm["rule"])
-        detection = alarm["detection"]
-        after = "–"
-        if detection is not None:
-            after = f"{detection['calls']} calls"
-            if detection["hours"] is not None:
-                after += f" · {detection['hours']} h"
-        rows.append(
-            [
-                f'<a href="{route("calls", rule=alarm["rule"], version=alarm["version"])}">'
-                f'{escape(info.title)}</a> <span class="mono muted">{escape(info.id)}</span>',
-                f'<span class="mono">{escape(alarm["version"])}</span>',
-                f"{pct(alarm['baseline_rate'])} "
-                f'<span class="muted">n={num(alarm["n_baseline"])}</span>',
-                f"<strong>{pct(alarm['rate'])}</strong> "
-                f'<span class="muted">n={num(alarm["n"])}</span>',
-                f"{alarm['z']:.1f}",
-                after,
-            ]
-        )
     charts = "".join(_cusum_chart(r, alarm) for alarm in alarms[:MAX_DRIFT_CHARTS])
-    alarm_table = table(
-        ["Rule", "Version", f"Rate on {escape(drift['baseline'])}", "Rate now", "z",
-         "Flagged after"],
-        rows,
-        numeric={2, 3, 4},
-    )  # fmt: skip
+    baseline = escape(str(drift["baseline"]))
+    sub = (
+        f"Each rule's violation rate on {baseline} (hollow) and on the newer version (solid). "
+        "Alarms first; a long line to the right is a rule that got worse."
+        if alarms
+        else f"No alarms across {len(drift['checked'])} version-rule pairs: each rule's rate on "
+        f"the newer version (solid) is in line with {baseline} (hollow)."
+    )
     return panel(
-        "Drift alarms",
-        alarm_table,
+        "Drift alarms" if alarms else "No drift",
+        _drift_rows(r, drift),
         pid="drift-title",
-        sub=f"Rules that got worse on a newer agent version than on {escape(drift['baseline'])}.",
+        sub=sub,
         flush=True,
         foot=method,
     ) + (f'<div class="charts">{charts}</div>' if charts else "")
+
+
+def _drift_rows(r: ReportInputs, drift: dict[str, Any]) -> str:
+    """Every checked (rule, version) pair as a dumbbell from the baseline rate to the newer
+    version's rate, on one shared scale, so the alarm reads against the rules that held."""
+    pairs = sorted(drift["checked"], key=lambda a: (not a["alarm"], -a["z"], a["rule"]))
+    top = max([max(a["rate"], a["baseline_rate"]) for a in pairs] + [0.01])
+    scale = next((x for x in (0.05, 0.1, 0.2, 0.25, 0.4, 0.5, 0.75, 1.0) if x >= top), 1.0)
+    rows = []
+    for alarm in pairs:
+        info = rule_info(r.policy, alarm["rule"])
+        low, high = sorted((alarm["baseline_rate"], alarm["rate"]))
+        kind = "bad" if alarm["alarm"] else "up" if alarm["rate"] > alarm["baseline_rate"] else ""
+        after = "–"
+        if alarm["detection"] is not None:
+            after = f"{alarm['detection']['calls']} calls"
+            if alarm["detection"]["hours"] is not None:
+                after += f" · {alarm['detection']['hours']} h"
+        rule = (
+            f'<a href="{route("calls", rule=alarm["rule"], version=alarm["version"])}">'
+            f"{escape(info.title)}</a>"
+            if alarm["alarm"]
+            else escape(info.title)
+        )
+        rows.append(
+            f'<li class="db-row {kind}"><span class="db-rule"><span class="db-title">{rule}</span>'
+            f'<span class="t-sub"><span class="mono">{escape(info.id)}</span> · agent '
+            f'<span class="mono">{escape(alarm["version"])}</span></span></span>'
+            f'<span class="db-track" role="img" aria-label="{escape(info.id)}: '
+            f'{pct(alarm["baseline_rate"])} on the baseline, {pct(alarm["rate"])} now">'
+            f'<i class="db-line" style="left:{low / scale * 100:.1f}%;'
+            f'width:{(high - low) / scale * 100:.1f}%"></i>'
+            f'<i class="db-dot base" style="left:{alarm["baseline_rate"] / scale * 100:.1f}%"></i>'
+            f'<i class="db-dot now" style="left:{alarm["rate"] / scale * 100:.1f}%"></i></span>'
+            f'<span class="num db-rates">{pct(alarm["baseline_rate"])} → '
+            f"<strong>{pct(alarm['rate'])}</strong></span>"
+            f'<span class="num db-z">{alarm["z"]:.1f}</span>'
+            f'<span class="num db-after{"" if alarm["detection"] else " muted"}">{after}</span>'
+            "</li>"
+        )
+    ticks = "".join(
+        f'<span style="left:{x / scale * 100:.1f}%">{pct(x, 0)}</span>'
+        for x in (0, scale / 2, scale)
+    )
+    return (
+        '<div class="list-head db-head" aria-hidden="true"><span>Rule</span>'
+        f'<span class="db-scale">{ticks}</span><span class="num">Baseline → now</span>'
+        '<span class="num">z</span><span class="num">Flagged after</span></div>'
+        f'<ul class="db-list">{"".join(rows)}</ul>'
+    )
 
 
 def _cusum_chart(r: ReportInputs, alarm: dict[str, Any]) -> str:

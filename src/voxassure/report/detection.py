@@ -252,13 +252,19 @@ def _cascade(r: ReportInputs) -> str:
     review = r.statement["review"]
     share = _t3_share(r)
     names = ", ".join(rule.title.lower() for rule in rules)
+    decided: dict[tuple[str, Tier], int] = {}
+    for verdict in r.verdicts:
+        for finding in verdict.findings:
+            key = (finding.rule, finding.tier)
+            decided[key] = decided.get(key, 0) + 1
+    on_the_spot = sum(n for (_, tier), n in decided.items() if tier is Tier.T2)
     flow = (
         '<ol class="stepper">'
         '<li><span class="step-n">1</span><div><p class="step-title">Cue words</p><p>A lexicon '
         "of phrases in English, Hindi and Tamil (romanised) marks likely trouble.</p></div></li>"
         '<li><span class="step-n">2</span><div><p class="step-title">Classifier</p><p>A '
-        "per-rule model scores each agent turn. Clear scores pass or fail on the spot.</p>"
-        "</div></li>"
+        "per-rule model scores each agent turn. Clear scores pass or fail on the spot. This "
+        f"batch: {num(on_the_spot)} turns failed on the spot.</p></div></li>"
         '<li><span class="step-n">3</span><div><p class="step-title">Review</p><p>Scores in '
         "the band between go to a person (or an LLM judge if configured). This batch: "
         f"{num(review['judge_requests'])} turns, "
@@ -269,9 +275,12 @@ def _cascade(r: ReportInputs) -> str:
         [
             f'<span class="t-strong">{escape(rule.title)}</span>'
             f'<span class="t-sub mono">{escape(rule.id)}</span>',
+            _band(cascade.models[rule.id].clear_below, cascade.models[rule.id].fail_at),
             f"{rule.alpha:g}",
             f"{cascade.models[rule.id].clear_below:.4f}",
             f"{cascade.models[rule.id].fail_at:.4f}",
+            f"{num(decided.get((rule.id, Tier.T2), 0))} / "
+            f"{num(decided.get((rule.id, Tier.T3), 0))}",
             f"{num(cascade.models[rule.id].calibration_positives)} / "
             f"{num(cascade.models[rule.id].calibration_negatives)}",
         ]
@@ -287,15 +296,18 @@ def _cascade(r: ReportInputs) -> str:
         table(
             [
                 "Rule",
+                "Score bands, 0 to 1",
                 "Target miss rate α",
                 "Pass below",
                 "Fail at",
+                "This batch: failed / to review",
                 "Calibration turns (violating / clean)",
             ],
             thresholds,
-            numeric={1, 2, 3, 4},
+            numeric={2, 3, 4, 5, 6},
         ),
         pid="thresholds-title",
+        actions=BAND_KEY,
         flush=True,
         foot=about(
             "Why the pass threshold is trusted",
@@ -303,6 +315,31 @@ def _cascade(r: ReportInputs) -> str:
             "calibration set, at most α of them score below it. New phrasing breaks that "
             "assumption, which is why planted test calls and drift alarms back it up.</p>",
         ),
+    )
+
+
+BAND_KEY = (
+    '<span class="g-scale">'
+    + "".join(
+        f'<span class="g-key"><i class="{cls}"></i>{label}</span>'
+        for cls, label in (("g-clear", "clear"), ("g-review", "review"), ("g-fail", "violation"))
+    )
+    + "</span>"
+)
+
+
+def _band(low: float, high: float) -> str:
+    """The three score bands of a rule on one 0-1 track: the same strip the Calls page uses
+    to place a finding's score."""
+    zones = (("g-clear", 0.0, low), ("g-review", low, high), ("g-fail", high, 1.0))
+    parts = "".join(
+        f'<span class="g-zone {cls}" style="left:{start * 100:.1f}%;'
+        f'width:{max(0.0, end - start) * 100:.1f}%"></span>'
+        for cls, start, end in zones
+    )
+    return (
+        f'<span class="g-track band-mini" role="img" aria-label="clear below {low:.2f}, review '
+        f'between, violation from {high:.2f}">{parts}</span>'
     )
 
 

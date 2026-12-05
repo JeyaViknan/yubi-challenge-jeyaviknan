@@ -108,6 +108,29 @@ def _metric_cells(r: ReportInputs, rule: str) -> tuple[str, str]:
     return "".join(coverage), "".join(precision)
 
 
+def _profile(r: ReportInputs, rule: str) -> str:
+    """Coverage on each data split as dots on one 0-100% track, one lane per split, so the
+    drop from familiar to unseen phrasing and attacks reads at a glance, rule against rule."""
+    scores = _scores(r).get(rule, {})
+    dots, said = [], []
+    for lane, split in enumerate(("dev", "heldout", "redteam")):
+        cov = _coverage(scores.get(split))
+        if cov is None:
+            continue
+        name = SPLIT_LABELS[split][0]
+        dots.append(
+            f'<i class="sd sd-{split}" style="left:{cov * 100:.1f}%;top:{1 + lane * 6}px" '
+            f'title="{escape(name)}: {pct(cov)}"></i>'
+        )
+        said.append(f"{name.lower()} {pct(cov)}")
+    if not dots:
+        return '<span class="na" title="needs labelled calls">–</span>'
+    return (
+        f'<span class="strip" role="img" aria-label="Coverage: {escape(", ".join(said))}">'
+        f'<b class="strip-80"></b><b class="strip-95"></b>{"".join(dots)}</span>'
+    )
+
+
 def _figures(r: ReportInputs, activity: dict[str, RuleActivity]) -> str:
     in_pack = {compiled.spec.id for compiled in r.policy.rules}
     pack_items = [a for a in activity.values() if a.info.id in in_pack]
@@ -215,8 +238,9 @@ def rules_page(r: ReportInputs) -> str:
         "failures that were real. Both are per (call, rule) on labelled calls where the rule "
         "applies, and switch with the data split above: familiar phrasing (families used to "
         "build the rules), unseen phrasing (held-out families) and attacks (red-team families "
-        "written to evade detection). Open a rule for Wilson 95% intervals and confusion "
-        "counts.</p>"
+        "written to evade detection). The <em>By split</em> column puts all three side by "
+        "side on one 0 to 100% track (solid: familiar, light: unseen, ring: attacks; faint "
+        "lines at 80% and 95%). Open a rule for Wilson 95% intervals and confusion counts.</p>"
         + (
             "<p>This batch has no labels, so both come from the validation run of this exact "
             "policy (same pack, cue words and trained classifier); a changed policy hides them."
@@ -240,6 +264,7 @@ def rules_page(r: ReportInputs) -> str:
     head = "".join(
         f'<th class="{cls}" aria-sort="none"><button type="button" class="sort" '
         f'data-sort="{key}">{label}</button>{validated_tag(key in tagged)}</th>'
+        + (_profile_head() if key == "coverage" else "")
         for key, label, cls in sortable
     )
     return (
@@ -270,6 +295,18 @@ def rules_page(r: ReportInputs) -> str:
     )
 
 
+def _profile_head() -> str:
+    keys = "".join(
+        f'<i class="sd sd-{split}" title="{escape(SPLIT_LABELS[split][0])}"></i>'
+        for split in ("dev", "heldout", "redteam")
+    )
+    return (
+        '<th class="hide-sm profile-cell" title="Coverage on familiar phrasing, unseen phrasing '
+        f'and attacks, 0 to 100%; faint lines at 80% and 95%">By split <span class="sd-keys" '
+        f'aria-hidden="true">{keys}</span></th>'
+    )
+
+
 def _rule_row(r: ReportInputs, item: RuleActivity, total: int, most: int, order: int) -> str:
     info = item.info
     coverage, precision = _metric_cells(r, info.id)
@@ -293,6 +330,7 @@ def _rule_row(r: ReportInputs, item: RuleActivity, total: int, most: int, order:
         f'<span class="cell-stack">{affected}</span></span></td>'
         f'<td class="num hide-sm">{num(item.uncertain) if item.uncertain else "–"}</td>'
         f'<td class="cov-cell">{coverage}</td>'
+        f'<td class="hide-sm profile-cell">{_profile(r, info.id)}</td>'
         f'<td class="num hide-sm prec-cell">{precision}</td>'
         '<td class="chev-cell"><span class="chev" aria-hidden="true"></span></td></tr>'
     )

@@ -118,3 +118,85 @@ def test_nice_ticks() -> None:
     assert nice_ticks(1, 424) == [100, 200, 300, 400]
     assert nice_ticks(0, 1) == [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
     assert nice_ticks(3, 3) == [3]
+
+
+def test_every_rule_says_how_it_is_checked() -> None:
+    from voxassure.report.facts import mechanism
+
+    compiled = policy()
+    for rule in compiled.rules:
+        assert mechanism(compiled, rule.spec.id).endswith("."), rule.spec.id
+    assert "at most 3 in 24 h; at most 10 in 168 h" in mechanism(compiled, "R9")
+    assert "within the first 2 agent turns" in mechanism(compiled, "R2")
+    assert mechanism(compiled, "SYS-CONFLICT").startswith("Two records")
+
+
+def test_findings_open_with_a_plain_sentence() -> None:
+    from voxassure.report.explorer import what_happened
+    from voxassure.schema import Finding, Tier
+
+    def finding(message: str, tier: Tier, outcome: Outcome, confidence: float = 1.0) -> Finding:
+        return Finding(
+            rule="R4", severity=Severity.MAJOR, outcome=outcome, tier=tier, turn_idx=8,
+            span=None, cite="", confidence=confidence, message=message,
+        )  # fmt: skip
+
+    band = (0.16, 0.5)
+    fired = finding("T2 score 0.956 >= tau_hi 0.500", Tier.T2, Outcome.VIOLATION)
+    assert what_happened(fired, band, 0.8) == (
+        "Turn 8 reads as a breach: the classifier scored it 0.96, at or above the violation "
+        "line at 0.50."
+    )
+    queued = finding("T2 score 0.300 in [0.16, 0.5); queued", Tier.T3, Outcome.UNCERTAIN, 0.3)
+    assert "lies between the clear line at 0.16 and the violation line at 0.50" in (
+        what_happened(queued, band, 0.8)
+    )
+    unsure = finding("'disclosed_amount' before 'identity_verified'", Tier.EXACT,
+                     Outcome.UNCERTAIN, 0.6)  # fmt: skip
+    assert what_happened(unsure, None, 0.8) == (
+        "Disclosed amount before identity verified. Confidence 0.60 is below the 0.80 needed "
+        "to decide alone, so a person checks it."
+    )
+    by_design = finding("agent turn transcribed at ASR confidence 0.32 < 0.5", Tier.INGEST,
+                        Outcome.UNCERTAIN)  # fmt: skip
+    assert what_happened(by_design, None, 0.8) == (
+        "Agent turn transcribed at ASR confidence 0.32 < 0.5."
+    )  # always reviewed by design: no claim about its confidence
+
+
+def test_calls_data_carries_the_layers(tiny_run: Path) -> None:
+    data = json.loads(DATA.search(_page(tiny_run)).group(1))  # type: ignore[union-attr]
+    assert data["policy"].startswith("sha256:")
+    assert all(rule["how"] for rule in data["rules"].values())
+    lo, hi, alpha, beta = data["rules"]["R4"]["band"]
+    assert 0 <= lo <= hi <= 1
+    assert 0 < alpha < 1
+    assert 0 < beta < 1
+    findings = [f for call in data["calls"] for f in call["f"]]
+    assert all(f["w"] for f in findings)
+    assert all(f["sc"] is not None for f in findings if f["tier"] in ("T2", "T3"))
+
+
+def test_verdict_bar_opens_each_verdict(tiny_run: Path) -> None:
+    page = _page(tiny_run)
+    bar = re.search(r'<nav class="mix".*?</nav>', page, re.S)
+    assert bar is not None
+    assert re.findall(r'href="#calls\?verdict=(\w+)"', bar.group(0)) == ["FAIL", "ESCALATE", "PASS"]
+
+
+def test_drift_rows_put_the_alarm_first_on_a_shared_scale() -> None:
+    from types import SimpleNamespace
+
+    from voxassure.report.integrity import _drift_rows
+
+    def pair(rule: str, base: float, now: float, alarm: bool, z: float) -> dict:  # type: ignore[type-arg]
+        return {"rule": rule, "version": "v2", "baseline_rate": base, "rate": now, "alarm": alarm,
+                "z": z, "n": 400, "n_baseline": 2000,
+                "detection": {"calls": 86, "hours": 5.1} if alarm else None}  # fmt: skip
+
+    drift = {"checked": [pair("R2", 0.15, 0.11, False, -1.9), pair("R3", 0.071, 0.177, True, 7.2)]}
+    html = _drift_rows(SimpleNamespace(policy=policy()), drift)  # type: ignore[arg-type]
+    rows = re.findall(r'<li class="db-row ([a-z]*)"', html)
+    assert rows == ["bad", ""]  # the alarm first; R2 fell, so it is neither alarm nor rise
+    assert ">20%<" in html  # scale rounded up from the top rate, 17.7%
+    assert "86 calls · 5.1 h" in html

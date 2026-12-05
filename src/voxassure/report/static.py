@@ -115,8 +115,14 @@ a.kpi .kpi-label::after { content: "\203A"; margin-left: auto; font-size: 15px; 
 a.kpi:hover .kpi-label::after, a.kpi:focus-visible .kpi-label::after { opacity: 1; }
 .kpi-value { margin-top: 2px; font-size: 22px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; color: var(--text); }
 .kpi-sub { font-size: 12px; line-height: 1.4; color: var(--text-3); }
-.dist { display: flex; gap: 2px; height: 6px; margin: -6px 0 16px; overflow: hidden; border-radius: 3px; }
-.dist span { min-width: 2px; }
+.mix { margin: -6px 0 18px; }
+.mix-bar { display: flex; gap: 2px; height: 22px; overflow: hidden; border-radius: var(--r); }
+.mix-seg { display: flex; flex-basis: 0; align-items: center; min-width: 3px; overflow: hidden; color: #fff; }
+.mix-seg .mix-l { padding: 0 8px; overflow: hidden; }  /* padding on the label keeps widths exactly proportional */
+.mix-seg:hover { text-decoration: none; filter: brightness(1.08); }
+.mix-l { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.mix-seg.seg-review .mix-l { color: #3d2a00; }
+.mix-seg.seg-pass { background: var(--ok); }  /* darker green keeps white labels legible */
 .seg-fail { background: var(--bad); } .seg-review { background: var(--warn-fill); } .seg-pass { background: var(--ok-fill); }
 
 .panel { min-width: 0; margin-bottom: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
@@ -294,6 +300,28 @@ input:hover, select:hover { border-color: #b8b8bf; }
 .plain .mono { display: inline-block; min-width: 34px; color: var(--text-3); }
 .hash code { color: var(--text); }
 
+.db-head, .db-row { display: grid; grid-template-columns: minmax(200px, 1.3fr) minmax(160px, 2fr) 120px 44px 112px;
+  gap: 16px; align-items: center; padding: 0 16px; }
+.db-head { padding-top: 8px; padding-bottom: 8px; }
+.db-scale { position: relative; height: 16px; }
+.db-scale span { position: absolute; top: 0; transform: translateX(-50%); }
+.db-scale span:first-child { transform: none; } .db-scale span:last-child { transform: translateX(-100%); }
+.db-list { margin: 0; padding: 0; list-style: none; }
+.db-row { padding-top: 7px; padding-bottom: 7px; border-top: 1px solid var(--line); color: var(--text-3); }
+.db-row.bad { color: var(--text); background: var(--bad-bg); }
+.db-title { display: block; color: var(--text-2); }
+.db-row.bad .db-title { font-weight: 600; color: var(--text); }
+.db-track { position: relative; height: 14px; background: linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; }
+.db-line { position: absolute; top: 6px; height: 2px; background: var(--neutral); }
+.db-row.up .db-line { background: var(--warn-fill); }
+.db-row.bad .db-line { background: var(--bad); }
+.db-dot { position: absolute; top: 3px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; }
+.db-dot.base { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.db-dot.now { background: var(--text-3); }
+.db-row.bad .db-dot.now { background: var(--bad); }
+.db-row.bad .db-dot.base { box-shadow: inset 0 0 0 1.5px var(--text-2); }
+.db-rates { white-space: nowrap; }
+
 /* rules */
 .split-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .split-view.open { grid-template-columns: minmax(0, 1fr) minmax(400px, 500px); }
@@ -318,6 +346,17 @@ th[aria-sort="descending"] .sort::after { content: "\2193"; }
 .cell-sub { font-size: 11.5px; color: var(--text-3); }
 .cov-cell .by-split { display: inline-flex; align-items: center; gap: 8px; }
 .cov-cell .meter { width: 72px; }
+.profile-cell { white-space: nowrap; }
+.strip { position: relative; display: inline-block; width: 104px; height: 20px; vertical-align: middle;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; }
+.strip b { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
+.strip-80 { left: 80%; } .strip-95 { left: 95%; }
+.sd { position: absolute; display: inline-block; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; }
+.sd-dev { background: #0066cc; }
+.sd-heldout { background: #5a9ee0; box-shadow: inset 0 0 0 1px #2b78c9; }
+.sd-redteam { background: #fff; box-shadow: inset 0 0 0 1.5px #0066cc; }
+.sd-keys { display: inline-flex; gap: 3px; margin-left: 4px; vertical-align: 1px; }
+.sd-keys .sd { position: static; margin: 0; }
 .meter-n { min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
 html:not(.js) .by-split:not([data-split="all"]) { display: none; }
 .split-view.open .hide-sm { display: none; }
@@ -516,10 +555,38 @@ mark.u { background: var(--warn-tint); box-shadow: inset 0 -1.5px 0 var(--warn-f
 .jump { flex: none; padding: 1px 6px; font-size: 11.5px; font-weight: 600; color: var(--accent); background: var(--accent-bg);
   border: 0; border-radius: 4px; cursor: pointer; }
 .jump:hover { background: #dbe9f9; }
-.f-more { margin-top: 8px; }
-.f-more > summary { color: var(--text-3); }
-.f-body { display: grid; gap: 6px; margin-top: 8px; font-size: 12.5px; }
+.f-next { display: flex; gap: 8px; margin-top: 8px; font-size: 12.5px; color: var(--text-2); }
+.f-next-l { flex: none; font-size: 11px; font-weight: 600; line-height: 18px; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--text-3); }
+.f-more { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.f-more + .f-more { margin-top: 0; }
+.f-more > summary { color: var(--text-2); font-size: 12.5px; }
+.f-body { display: grid; gap: 8px; margin: 8px 0 2px; font-size: 12.5px; }
 .f-body dt { font-size: 11.5px; color: var(--text-3); }
+.f-body code { font-size: 11.5px; word-break: break-word; color: var(--text-2); }
+.flow { display: flex; gap: 0; margin: 2px 0 0; padding: 0; list-style: none; font-size: 11.5px; }
+.flow li { position: relative; padding: 1px 8px 1px 14px; color: var(--text-3); background: var(--hover); }
+.flow li:first-child { padding-left: 8px; border-radius: 4px 0 0 4px; }
+.flow li:last-child { border-radius: 0 4px 4px 0; }
+.flow li + li::before { content: ""; position: absolute; top: 50%; left: 3px; width: 5px; height: 5px; margin-top: -3px;
+  border-top: 1.5px solid var(--text-3); border-right: 1.5px solid var(--text-3); transform: rotate(45deg); }
+.flow li.on { font-weight: 600; color: var(--accent); background: var(--accent-bg); }
+.gauge { margin: 26px 0 0; }
+.g-track { position: relative; height: 10px; background: var(--track); border-radius: 3px; }
+.g-zone { position: absolute; top: 0; bottom: 0; }
+.g-clear { background: var(--ok-line); border-radius: 3px 0 0 3px; }
+.g-review { background: var(--warn-tint); }
+.g-fail { background: var(--bad-tint); border-radius: 0 3px 3px 0; }
+.g-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
+.g-val { position: absolute; bottom: 100%; left: 50%; margin-bottom: 2px; padding: 0 4px; font: 600 11px/16px var(--mono);
+  color: #fff; background: var(--text); border-radius: 3px; transform: translateX(-50%); white-space: nowrap; }
+.g-scale { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; margin-top: 6px; font-size: 11px;
+  color: var(--text-3); }
+.g-key { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.g-key i { position: static; display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
+.band-mini { display: block; width: 140px; height: 8px; }
+.panel-actions .g-scale { margin-top: 0; gap: 12px; }
+.g-cap { margin-top: 4px; font-size: 11.5px; line-height: 1.45; color: var(--text-3); }
 
 /* tooltip */
 .tip { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: 2px; max-width: 320px; padding: 8px 10px;
@@ -574,6 +641,11 @@ mark.u { background: var(--warn-tint); box-shadow: inset 0 -1.5px 0 var(--warn-f
   .rules-table .chip { gap: 0; font-size: 0; }
   .rules-table th, .rules-table td { padding-right: 8px; padding-left: 8px; }
   .issue-head, .checks-head { display: none; }
+  .mix-seg.narrow .mix-l { display: none; }
+  .db-head .db-scale, .db-head span:nth-child(4), .db-row .db-z { display: none; }
+  .db-head, .db-row { grid-template-columns: minmax(0, 1fr) 88px; gap: 4px 12px; }
+  .db-head span:nth-child(5), .db-row .db-after { display: none; }
+  .db-track { grid-column: 1 / -1; grid-row: 2; }
   .issue { grid-template-columns: minmax(0, 1fr) auto 10px; }
   .is-kind { grid-column: 1 / -1; }
   .is-spark { display: none; }
@@ -847,7 +919,7 @@ JS = r"""
     var source = $("#calls-data");
     if (!source) return;
     var data = JSON.parse(source.textContent);
-    var calls = data.calls, RULES = data.rules;
+    var calls = data.calls, RULES = data.rules, POLICY = data.policy || "";
     var list = $("#call-list"), detail = $("#call-detail"), side = $("#call-findings");
     var count = $("#call-count"), clear = $("#f-clear"), search = $("#f-search");
     var seg = $("#f-verdict"), ruleSel = $("#f-rule"), sevSel = $("#f-severity");
@@ -1094,27 +1166,86 @@ JS = r"""
 
     // findings
     function nextStep(c, f) {
-      var hint = RULES[f.r] && RULES[f.r].h;
-      if (f.o === "violation") {
-        return "Confirm the evidence, then record it against agent " + c.av + "."
-          + (hint ? " Expected behaviour: " + hint : "");
-      }
+      if (f.o === "violation") return "Confirm the evidence, then record it against agent " + c.av + ".";
       if (f.i !== null) {
         return "Read turn " + f.i + " (listen to the audio if speech recognition was unsure), "
           + "then mark it a violation or clear it.";
       }
       return "Check the call's inputs, then mark it a violation or clear it.";
     }
+    function share(x) { return (x * 100 >= 1 ? Math.round(x * 100) : Math.round(x * 1000) / 10) + "%"; }
+    function flow(f) {
+      // the cascade's steps, with the one that decided this finding marked
+      var steps = [["T1", "Cue words"], ["T2", "Classifier"], ["T3", "Review"]];
+      var list = el("ol", "flow");
+      list.setAttribute("aria-label", "Detection steps");
+      steps.forEach(function (step) {
+        var item = el("li", step[0] === f.tier ? "on" : "", step[1]);
+        if (step[0] === f.tier) item.setAttribute("aria-current", "step");
+        list.append(item);
+      });
+      return list;
+    }
+    function gauge(f) {
+      var band = RULES[f.r] && RULES[f.r].band;
+      if (!band || f.sc === null || f.sc === undefined) return null;
+      var lo = band[0], hi = band[1], wrap = el("figure", "gauge");
+      var track = el("div", "g-track");
+      track.setAttribute("role", "img");
+      track.setAttribute("aria-label", "Score " + f.sc.toFixed(2) + "; clear below " + lo.toFixed(2)
+        + ", violation from " + hi.toFixed(2));
+      [["g-clear", 0, lo], ["g-review", lo, hi], ["g-fail", hi, 1]].forEach(function (z) {
+        var zone = el("span", "g-zone " + z[0]);
+        zone.style.left = z[1] * 100 + "%";
+        zone.style.width = Math.max(0, z[2] - z[1]) * 100 + "%";
+        track.append(zone);
+      });
+      var mark = el("span", "g-mark");
+      mark.style.left = Math.min(1, Math.max(0, f.sc)) * 100 + "%";
+      mark.append(el("span", "g-val", f.sc.toFixed(2)));
+      track.append(mark);
+      var scale = el("div", "g-scale");
+      [["g-clear", "clear below " + lo.toFixed(2)], ["g-review", "review"],
+       ["g-fail", "violation from " + hi.toFixed(2)]].forEach(function (k) {
+        var key = el("span", "g-key");
+        key.append(el("i", k[0]), document.createTextNode(k[1]));
+        scale.append(key);
+      });
+      var cap = el("figcaption", "g-cap", "Thresholds are calibrated so that at most " + share(band[2])
+        + " of violations score below the clear line and at most " + share(band[3])
+        + " of clean turns reach the violation line, for wording like the calibration set.");
+      wrap.append(track, scale, cap);
+      return wrap;
+    }
+    function layer(label, open) {
+      var box = el("details", "f-more");
+      if (open) box.open = true;
+      var summary = el("summary");
+      summary.append(el("span", "chev"), document.createTextNode(label));
+      var dl = el("dl", "f-body");
+      box.append(summary, dl);
+      box.addEventListener("click", function (e) { e.stopPropagation(); });
+      return { box: box, row: function (term, value) {
+        var wrap = el("div"), dd = el("dd");
+        if (typeof value === "string") dd.textContent = value; else dd.append(value);
+        wrap.append(el("dt", "", term), dd);
+        dl.append(wrap);
+        return wrap;
+      }, dl: dl };
+    }
     function findingCard(c, f) {
+      var rule = RULES[f.r] || {};
       var box = el("article", "finding " + (f.o === "violation" ? "v" : "u"));
       box.tabIndex = 0;
       box.dataset.rule = f.r;
       box.dataset.turn = f.i === null ? "" : String(f.i);
+      // 1. what happened
       var heading = el("h3", "f-title");
       heading.append(dot(f.s), el("span", "", title(f.r)), el("span", "f-id", f.r));
-      var meta = el("p", "f-meta", f.s.charAt(0).toUpperCase() + f.s.slice(1) + " · " + (TIER[f.tier] || f.tier)
-        + " · confidence " + f.k.toFixed(2));
-      var msg = el("p", "f-msg", f.m);
+      var meta = el("p", "f-meta", f.s.charAt(0).toUpperCase() + f.s.slice(1) + " · decided by "
+        + (TIER[f.tier] || f.tier));
+      var what = el("p", "f-msg", f.w || f.m);
+      // 2. the evidence, and what to do about it
       var ev = el("p", "f-ev");
       if (f.i !== null) {
         var jump = el("button", "jump", "Turn " + f.i);
@@ -1125,25 +1256,29 @@ JS = r"""
       } else {
         ev.append(el("span", "", "The whole call (call metadata or history)"));
       }
-      var more = el("details", "f-more");
-      var summary = el("summary");
-      summary.append(el("span", "chev"), document.createTextNode("Reference and next step"));
-      var dl = el("dl", "f-body");
-      function row(label, value) {
-        var wrap = el("div");
-        var dd = el("dd");
-        if (typeof value === "string") dd.textContent = value; else dd.append(value);
-        wrap.append(el("dt", "", label), dd);
-        dl.append(wrap);
+      var next = el("p", "f-next");
+      next.append(el("span", "f-next-l", "Next"), document.createTextNode(nextStep(c, f)));
+      // 3. the policy and how it was detected
+      var how = layer("Policy and how it was detected");
+      if (rule.h) how.row("Expected of the agent", rule.h);
+      if (rule.how) how.row("How it is checked", rule.how);
+      if (rule.l === "fuzzy") {
+        var decided = el("div");
+        decided.append(flow(f));
+        var g = gauge(f);
+        if (g) decided.append(g);
+        how.row("Where it was decided", decided);
       }
-      if (f.c) row("Rule reference", f.c);
-      row("Next step", nextStep(c, f));
-      var rule = el("a", "go", "Rule details");
-      rule.setAttribute("href", "#rules?rule=" + encodeURIComponent(f.r));
-      row("Rule", rule);
-      more.append(summary, dl);
-      more.addEventListener("click", function (e) { e.stopPropagation(); });
-      box.append(heading, meta, msg, ev, more);
+      // 4. verification
+      var proof = layer("Reference and verification");
+      if (f.c) proof.row("Rule reference", f.c);
+      proof.row("Detector output", el("code", "", f.m));
+      proof.row("Confidence", f.k.toFixed(2) + (f.o === "violation" ? " (decided alone)" : " (needs a person)"));
+      if (POLICY) proof.row("Policy", el("code", "", POLICY.slice(0, 19) + "…"));
+      var link = el("a", "go", "Rule details and detector statistics");
+      link.setAttribute("href", "#rules?rule=" + encodeURIComponent(f.r));
+      proof.row("Rule", link);
+      box.append(heading, meta, what, ev, next, how.box, proof.box);
       box.addEventListener("click", function () { if (f.i !== null) goTurn(f.i, f.r); else activate(box); });
       box.addEventListener("keydown", function (e) {
         if (e.key === "Enter" && e.target === box && f.i !== null) goTurn(f.i, f.r);

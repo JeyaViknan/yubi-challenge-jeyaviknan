@@ -114,20 +114,34 @@ def _figures(r: ReportInputs) -> str:
         kpi("Caught, unseen phrasing", catch_value, escape(catch_sub),
             route("detection"), tag=catch_tag),
     ]  # fmt: skip
-    split = ""
-    if total:
-        parts = [("fail", "Failed", failed), ("review", "Needs review", review),
-                 ("pass", "Passed", passed)]  # fmt: skip
-        segs = "".join(
-            f'<span class="seg-{cls}" style="flex-grow:{n}" title="{label}: {num(n)}"></span>'
-            for cls, label, n in parts
-            if n
+    return kpis(cells, "Audit figures") + _verdict_mix(total, failed, review, passed)
+
+
+def _verdict_mix(total: int, failed: int, review: int, passed: int) -> str:
+    """The verdict split as one bar, each part labelled with its share and opening its calls."""
+    if not total:
+        return ""
+    parts = [("fail", "FAIL", "Failed", "Failed", failed),
+             ("review", "ESCALATE", "Needs review", "Review", review),
+             ("pass", "PASS", "Passed", "Passed", passed)]  # fmt: skip
+    segs = []
+    for cls, verdict, label, short, n in parts:
+        if not n:
+            continue
+        part = share(n, total)
+        inside = ""
+        if n / total >= 0.08:  # wide enough to carry its label
+            inside = f'<span class="mix-l" aria-hidden="true">{short} {part}</span>'
+        segs.append(
+            f'<a class="mix-seg seg-{cls}{" narrow" if n / total < 0.25 else ""}" '
+            f'style="flex-grow:{n}" '
+            f'href="{route("calls", verdict=verdict)}" title="{label}: {num(n)} calls ({part})">'
+            f'{inside}<span class="sr">{label}: {num(n)} calls, {part}</span></a>'
         )
-        split = (
-            f'<div class="dist" role="img" aria-label="{num(failed)} failed, {num(review)} '
-            f'need review, {num(passed)} passed">{segs}</div>'
-        )
-    return kpis(cells, "Audit figures") + split
+    return (
+        '<nav class="mix" aria-label="Verdicts as a share of calls">'
+        f'<div class="mix-bar">{"".join(segs)}</div></nav>'
+    )
 
 
 # --- what needs attention ----------------------------------------------------------------------

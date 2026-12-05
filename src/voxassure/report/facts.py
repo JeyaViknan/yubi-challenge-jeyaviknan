@@ -74,6 +74,82 @@ def rule_info(policy: CompiledPolicy, rule_id: str) -> RuleInfo:
     return RuleInfo(spec.id, spec.title, spec.severity.value, layer, spec.cite, spec.guard_hint)
 
 
+SYSTEM_MECHANISMS = {
+    CONFLICT: "Two records of the same call disagree, so neither can be trusted alone.",
+    INCOMPLETE: "An input the call's rules need is missing, so those rules fail closed.",
+    LOW_ASR: "The evidence turn was transcribed with low confidence, so a person checks it.",
+}
+
+
+SPECIAL_WORDS = {"pii": "PII", "sms_sent": "SMS sent"}
+
+
+def _words(names: tuple[str, ...] | list[str], last: str = "or") -> str:
+    words = [SPECIAL_WORDS.get(name, name.replace("_", " ")) for name in names]
+    if len(words) == 1:
+        return words[0]
+    return f"{', '.join(words[:-1])} {last} {words[-1]}"
+
+
+def _turns(n: int) -> str:
+    return f"{n} agent turn{'s' * (n != 1)}"
+
+
+def mechanism(policy: CompiledPolicy, rule_id: str) -> str:
+    """How the rule is checked, in one plain sentence built from the pack's own parameters."""
+    compiled = policy.rule(rule_id)
+    if compiled is None:
+        return SYSTEM_MECHANISMS.get(rule_id, "")
+    spec: Any = compiled.spec
+    kind = spec.kind
+    if kind == "metadata":
+        return (
+            f"Reads the call's start time in its own time zone: it must fall between "
+            f"{spec.window_start} and {spec.window_end}, outside any window the borrower "
+            "asked to avoid."
+        )
+    if kind == "first_turn":
+        return f"Reads the agent's first turn, which must contain {_words(spec.require, 'and')}."
+    if kind == "bounded_existence":
+        within = _turns(spec.within_agent_turns)
+        return f"Looks for {_words([spec.require])} within the first {within}."
+    if kind == "precedence":
+        return f"Requires {_words([spec.require])} before any {_words(spec.before)}."
+    if kind == "grounded_claims":
+        return f"Compares every {_words(spec.claims)} the agent states with the account record."
+    if kind == "eventual":
+        event = ""
+        if spec.or_event is not None:
+            parts = [spec.or_event.type, spec.or_event.template, spec.or_event.name]
+            event = f", or a matching event ({_words([p for p in parts if p], 'and')})"
+        return f"Requires {_words([spec.require])} before the call ends{event}."
+    if kind == "bounded_response":
+        after = f", and no {_words([spec.then_absent])} may follow" if spec.then_absent else ""
+        return (
+            f"Once {_words([spec.trigger])} is heard, the agent must {_words(spec.response)} "
+            f"within {_turns(spec.within_agent_turns)}{after}."
+        )
+    if kind == "absence":
+        return f"Flags any agent turn containing {_words(spec.forbid)}."
+    if kind == "absence_after":
+        unless = f" unless {_words([spec.unless])} came first" if spec.unless else ""
+        return f"After {_words([spec.trigger])}, no {_words(spec.forbid)} may follow{unless}."
+    if kind == "window_count":
+        limits = "; ".join(f"at most {x.max_calls} in {x.window_hours} h" for x in spec.limits)
+        return f"Counts calls to the same borrower across the batch: {limits}."
+    if kind == "fuzzy":
+        return (
+            f"Scores each {spec.speaker} turn with cue words ({_words(spec.cues, 'and')}) and a "
+            "trained classifier; calibrated thresholds decide clear, review or violation."
+        )
+    if kind == "overlap":
+        return (
+            f"Uses turn timings: an agent turn that starts {spec.min_overlap_s:g} s or more before "
+            f"a customer turn showing {_words(spec.trigger)} has ended is talking over them."
+        )
+    return ""
+
+
 def rule_order(r: ReportInputs) -> list[str]:
     """Rules of the pack in pack order, then system rules and labelled-only rules seen."""
     in_pack = [compiled.spec.id for compiled in r.policy.rules]

@@ -9,17 +9,22 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 from html import escape
 from typing import TYPE_CHECKING, Any
 
-from voxassure.report.facts import audit_crumb, rule_info, rule_order
+from voxassure.report.facts import audit_crumb, mechanism, rule_info, rule_order
 from voxassure.report.ui import VERDICT_BADGE, dot, num, page_head, route
-from voxassure.schema import Call, Outcome, Severity, Speaker, Verdict, VerdictKind
+from voxassure.schema import Call, Finding, Outcome, Severity, Speaker, Tier, Verdict, VerdictKind
 
 if TYPE_CHECKING:
     from voxassure.report.html import ReportInputs
 
 MAX_EXPLORER_CALLS = 3000
+# The cascade writes its classifier score into the finding message ("T2 score 0.956 ...").
+CASCADE_SCORE = re.compile(r"\bT2 score (\d+(?:\.\d+)?)")
+SNAKE = re.compile(r"'?\b([a-z]+(?:_[a-z]+)+|pii)\b'?")
+PLAIN_WORDS = {"pii": "PII"}
 
 
 def _priority(verdict: Verdict, review_ids: frozenset[str]) -> int:
@@ -76,7 +81,49 @@ def _flag(outcomes: set[str]) -> str:
     return "u" if outcomes else ""
 
 
-def call_data(verdict: Verdict, call: Call) -> dict[str, Any]:
+def _plain(message: str) -> str:
+    """A monitor message in reading form: 'recording_notice' -> recording notice."""
+    text = SNAKE.sub(lambda m: PLAIN_WORDS.get(m.group(1), m.group(1).replace("_", " ")), message)
+    text = text[:1].upper() + text[1:]
+    return text if text.endswith(".") else text + "."
+
+
+def what_happened(finding: Finding, band: tuple[float, float] | None, certainty: float) -> str:
+    """The first layer of a finding: one plain sentence on what Argus saw."""
+    where = f"Turn {finding.turn_idx}" if finding.turn_idx is not None else "This call"
+    score = _score(finding.message)
+    if score is not None and band is not None:
+        low, high = band
+        if finding.tier is Tier.T2:
+            said = (
+                f"{where} reads as a breach: the classifier scored it {score:.2f}, at or above "
+                f"the violation line at {high:.2f}"
+            )
+            if finding.outcome is Outcome.VIOLATION:
+                return said + "."
+            return said + ", but speech recognition was unsure of the words, so a person confirms."
+        if finding.outcome is Outcome.VIOLATION:
+            return f"{where} was borderline (score {score:.2f}); the review ruled it a violation."
+        return (
+            f"{where} is borderline: its score {score:.2f} lies between the clear line at "
+            f"{low:.2f} and the violation line at {high:.2f}, so a person decides."
+        )
+    text = _plain(finding.message)
+    if finding.outcome is Outcome.UNCERTAIN and finding.confidence < certainty:
+        text += (
+            f" Confidence {finding.confidence:.2f} is below the {certainty:.2f} needed to decide "
+            "alone, so a person checks it."
+        )
+    return text
+
+
+def call_data(
+    verdict: Verdict,
+    call: Call,
+    bands: dict[str, tuple[float, float]] | None = None,
+    certainty: float = 0.8,
+) -> dict[str, Any]:
+    bands = bands or {}
     spans: dict[int, list[tuple[int, int, str]]] = {}
     flagged: dict[int, set[str]] = {}
     texts = {turn.idx: turn.text for turn in call.turns}
@@ -119,6 +166,8 @@ def call_data(verdict: Verdict, call: Call) -> dict[str, Any]:
                 "c": f.cite,
                 "k": f.confidence,
                 "m": f.message,
+                "sc": _score(f.message),
+                "w": what_happened(f, bands.get(f.rule), certainty),
                 "e": texts.get(f.turn_idx, "")[f.span[0] : f.span[1]]
                 if f.span is not None and f.turn_idx is not None
                 else "",
@@ -130,6 +179,11 @@ def call_data(verdict: Verdict, call: Call) -> dict[str, Any]:
     }
 
 
+def _score(message: str) -> float | None:
+    found = CASCADE_SCORE.search(message)
+    return float(found.group(1)) if found else None
+
+
 def json_for_script(value: object) -> str:
     """JSON that cannot close or break out of the <script> element it sits in."""
     text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -138,16 +192,26 @@ def json_for_script(value: object) -> str:
 
 def explorer_data(r: ReportInputs) -> dict[str, Any]:
     picked = chosen(r)
-    rules = {}
+    rules: dict[str, dict[str, Any]] = {}
+    models = r.policy.cascade.models if r.policy.cascade is not None else {}
+    bands = {rule: (model.clear_below, model.fail_at) for rule, model in models.items()}
+    certainty = r.policy.pack.defaults.certainty
     for rule in rule_order(r):
         info = rule_info(r.policy, rule)
         rules[rule] = {"t": info.title, "s": info.severity, "l": info.layer, "c": info.cite,
-                       "h": info.hint}  # fmt: skip
+                       "h": info.hint, "how": mechanism(r.policy, rule)}  # fmt: skip
+        model = models.get(rule)
+        compiled = r.policy.rule(rule)
+        if model is not None and compiled is not None:
+            spec: Any = compiled.spec
+            rules[rule]["band"] = [round(model.clear_below, 4), round(model.fail_at, 4),
+                                   spec.alpha, spec.beta]  # fmt: skip
     return {
+        "policy": r.statement["policy"]["hash"],
         "asr_trust": r.policy.pack.defaults.asr_trust,
         "total": len(r.verdicts),
         "rules": rules,
-        "calls": [call_data(v, r.calls[v.call_id]) for v in picked],
+        "calls": [call_data(v, r.calls[v.call_id], bands, certainty) for v in picked],
     }
 
 
