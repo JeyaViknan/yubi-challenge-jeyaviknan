@@ -10,7 +10,7 @@
 **Candidate Name:** Jeyaviknan SR<br>
 **Institution & Roll Identifier:** Vellore Institute of Technology, Chennai | 23BCE1766<br>
 **GitHub Repository Link:** https://github.com/JeyaViknan/yubi-challenge-jeyaviknan<br>
-**Target Commit Hash:** set at code freeze
+**Target Commit Hash:** `f6b9eaa74a0673a2efbd67be5a2bd1bdc95c1a18` (code freeze; this commit only records it)
 
 ---
 
