@@ -1,14 +1,33 @@
-"""The README stays true to the repository: its results table matches bench/results/ and
-every image and local link it uses points at a file that exists."""
+"""The README and SUBMISSION.md stay true to the repository and the brief: the README's
+results table matches bench/results/, every image and local link exists, and SUBMISSION.md
+keeps the required header and sections within 800 words."""
 
 import re
 from pathlib import Path
 
 import pytest
-from scripts import render_tables
+from scripts import render_tables, wordcount
 
 ROOT = Path(__file__).resolve().parents[2]
 README = ROOT / "README.md"
+SUBMISSION = ROOT / "SUBMISSION.md"
+HEADER_FIELDS = (
+    "Submission Header",
+    "Candidate Name",
+    "Institution & Roll Identifier",
+    "GitHub Repository Link",
+    "Target Commit Hash",
+)
+SECTIONS = (
+    "1. Problem Definition",
+    "2. Solution Approach with use case",
+    "3. User Interface Design",
+    "4. System Architecture & Technical Approach",
+    "5. Invariants, Concurrency & Edge Conditions",
+    "6. Empirical Benchmarks & Performance Metrics",
+    "7. Trade-Off Analysis & Scalability Limits",
+    "8. AI Assistance Audit Log",
+)
 
 
 def _local_targets(text: str) -> list[str]:
@@ -33,3 +52,19 @@ def test_every_image_and_local_link_in_the_readme_exists() -> None:
     assert any(t.startswith("docs/assets/") for t in targets)
     missing = [t for t in targets if not (ROOT / t).exists()]
     assert missing == []
+
+
+def test_submission_stays_within_800_words() -> None:
+    assert wordcount.count_words(SUBMISSION.read_text(encoding="utf-8")) <= wordcount.LIMIT
+
+
+def test_word_count_skips_tokens_without_letters_or_digits() -> None:
+    assert wordcount.count_words("| a | b · 3 | -- |") == 3
+
+
+def test_submission_has_the_header_and_sections_in_order() -> None:
+    text = SUBMISSION.read_text(encoding="utf-8")
+    fields = re.findall(r"^\*\*(.+?):\*\*", text, flags=re.MULTILINE)
+    assert tuple(fields) == HEADER_FIELDS
+    headings = re.findall(r"^## (.+)$", text, flags=re.MULTILINE)
+    assert tuple(headings) == SECTIONS
