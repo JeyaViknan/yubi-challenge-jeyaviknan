@@ -36,15 +36,12 @@ __all__ = ["CSP", "ReportInputs", "call_data", "render_report", "segments", "wri
 CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
 PRODUCT = "Argus"
 LOGO = (
-    # An eye whose iris is a voice waveform: Argus, the watcher, listening to every call.
+    # Two marks: a watchful lid over a pupil. It also reads as a signal over a point, the
+    # call being watched.
     '<svg class="logo" viewBox="0 0 24 24" aria-hidden="true">'
-    '<rect width="24" height="24" rx="6.5" fill="#0b2545"/>'
-    '<path d="M3.2 12C5.6 7.9 8.6 6 12 6s6.4 1.9 8.8 6c-2.4 4.1-5.4 6-8.8 6s-6.4-1.9-8.8-6Z" '
-    'fill="#fff"/>'
-    '<circle cx="12" cy="12" r="4.3" fill="#0066cc"/>'
-    '<g stroke="#fff" stroke-width="1.3" stroke-linecap="round">'
-    '<path d="M10.1 11v2"/><path d="M12 9.6v4.8"/><path d="M13.9 11v2"/></g>'
-    "</svg>"
+    '<path d="M3 13.5C5.8 8.6 8.8 6.5 12 6.5s6.2 2.1 9 7" fill="none" stroke="#0b2545" '
+    'stroke-width="2.2" stroke-linecap="round"/>'
+    '<circle cx="12" cy="14.5" r="3.2" fill="#0066cc"/></svg>'
 )
 
 
