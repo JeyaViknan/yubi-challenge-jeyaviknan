@@ -177,11 +177,21 @@ def test_calls_data_carries_the_layers(tiny_run: Path) -> None:
     assert all(f["sc"] is not None for f in findings if f["tier"] in ("T2", "T3"))
 
 
-def test_verdict_bar_opens_each_verdict(tiny_run: Path) -> None:
+def test_verdicts_figure_opens_each_verdict(tiny_run: Path) -> None:
     page = _page(tiny_run)
-    bar = re.search(r'<nav class="mix".*?</nav>', page, re.S)
-    assert bar is not None
-    assert re.findall(r'href="#calls\?verdict=(\w+)"', bar.group(0)) == ["FAIL", "ESCALATE", "PASS"]
+    figure = re.search(r'<div class="kpi kpi-verdicts".*?</span></div>', page, re.S)
+    assert figure is not None
+    links = re.findall(r'class="vstat" href="#calls\?verdict=(\w+)"', figure.group(0))
+    assert links == ["FAIL", "ESCALATE", "PASS"]
+    assert 'class="vbar" role="img"' in figure.group(0)
+
+
+def test_a_passing_audit_shows_no_standing_health_notice(tiny_run: Path) -> None:
+    page = _page(tiny_run)
+    assert 'data-health="HEALTHY"' in page
+    assert 'class="side-health' not in page  # the sidebar notice is for failures only
+    integrity = page[page.index('data-page="integrity"') :]
+    assert '<div class="banner' not in integrity[: integrity.index('class="kpis"')]
 
 
 def test_drift_rows_put_the_alarm_first_on_a_shared_scale() -> None:

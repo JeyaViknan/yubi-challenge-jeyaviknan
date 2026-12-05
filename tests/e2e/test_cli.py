@@ -105,6 +105,8 @@ def test_strict_exits_3_when_the_auditor_misses_a_canary(tmp_path: Path) -> None
     assert outcome.statement["canaries"]["missed_rules"] == ["R3"]
     line = next(line for line in render(outcome.statement, None) if line.startswith("Canaries:"))
     assert line.endswith("→ AUDITOR DEGRADED · missed: R3")
+    page = (tmp_path / "strict" / "report.html").read_text(encoding="utf-8")
+    assert 'class="side-health bad"' in page  # a failed self-check stays in view everywhere
     assert run(RunOptions(inp, tmp_path / "lenient"), broken).exit_code == 0
     assert main(["run", "--input", str(inp), "--out", str(tmp_path / "ok"), "--strict"]) == 0
 

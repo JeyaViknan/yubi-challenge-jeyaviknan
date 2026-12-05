@@ -106,10 +106,11 @@ def kpi(
     return f'<div class="kpi">{inner}</div>'
 
 
-def kpis(cells: list[str], label: str) -> str:
+def kpis(cells: list[str], label: str, columns: int | None = None) -> str:
+    """A strip of key figures; `columns` when a cell spans more than one column."""
     return (
         f'<div class="kpis" role="group" aria-label="{escape(label)}" '
-        f'style="--n:{len(cells)}">{"".join(cells)}</div>'
+        f'style="--n:{columns or len(cells)}">{"".join(cells)}</div>'
     )
 
 

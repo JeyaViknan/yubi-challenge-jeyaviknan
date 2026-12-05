@@ -36,10 +36,15 @@ __all__ = ["CSP", "ReportInputs", "call_data", "render_report", "segments", "wri
 CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
 PRODUCT = "Argus"
 LOGO = (
-    '<svg class="logo" viewBox="0 0 20 20" aria-hidden="true">'
-    '<path d="M1.75 10C4.4 5.6 7.1 4 10 4s5.6 1.6 8.25 6C15.6 14.4 12.9 16 10 16s-5.6-1.6-8.25-6Z" '
-    'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>'
-    '<circle cx="10" cy="10" r="2.6" fill="currentColor"/></svg>'
+    # An eye whose iris is a voice waveform: Argus, the watcher, listening to every call.
+    '<svg class="logo" viewBox="0 0 24 24" aria-hidden="true">'
+    '<rect width="24" height="24" rx="6.5" fill="#0b2545"/>'
+    '<path d="M3.2 12C5.6 7.9 8.6 6 12 6s6.4 1.9 8.8 6c-2.4 4.1-5.4 6-8.8 6s-6.4-1.9-8.8-6Z" '
+    'fill="#fff"/>'
+    '<circle cx="12" cy="12" r="4.3" fill="#0066cc"/>'
+    '<g stroke="#fff" stroke-width="1.3" stroke-linecap="round">'
+    '<path d="M10.1 11v2"/><path d="M12 9.6v4.8"/><path d="M13.9 11v2"/></g>'
+    "</svg>"
 )
 
 
@@ -114,6 +119,14 @@ def _sidebar(r: ReportInputs) -> str:
     s = r.statement
     health = s["health"]
     kind, label = HEALTH.get(health, ("neutral", health))
+    # A passing audit needs no standing notice (the Integrity dot says it); a failed or
+    # unchecked one keeps it in view on every page, because every number depends on it.
+    notice = (
+        ""
+        if health == "HEALTHY"
+        else f'<a class="side-health {kind}" href="{route("integrity")}">{dot(kind)}'
+        f"{escape(label)}</a>"
+    )
     verdicts = s["verdicts"]
     need = verdicts["FAIL"] + verdicts["ESCALATE"]
     versions = len(by_version(r))
@@ -142,7 +155,7 @@ def _sidebar(r: ReportInputs) -> str:
         )
     policy = s["policy"]
     return (
-        '<aside class="side" aria-label="Argus">'
+        f'<aside class="side" aria-label="Argus" data-health="{escape(health)}">'
         f'<a class="brand" href="{route("overview")}">{LOGO}<span>{PRODUCT}</span></a>'
         '<div class="ctx"><p class="ctx-label">Audit</p>'
         f'<p class="ctx-title">{escape(audit_crumb(r))}</p>'
@@ -150,9 +163,8 @@ def _sidebar(r: ReportInputs) -> str:
         f"version{'s' if versions != 1 else ''}</p>"
         f'<p class="ctx-sub">Pack {escape(policy["pack"])} {escape(policy["version"])}</p></div>'
         f'<nav class="nav" aria-label="Sections">{"".join(links)}</nav>'
-        f'<a class="side-health {kind}" href="{route("integrity")}" '
-        f'data-health="{escape(health)}">{dot(kind)}{escape(label)}</a>'
-        '<div class="side-foot">'
+        + notice
+        + '<div class="side-foot">'
         f"<p>{PRODUCT} {escape(s['auditor_version'])}</p>"
         f'<p>Policy <span class="mono">{escape(policy["hash"][7:19])}</span></p>'
         f'<p>Log head <span class="mono">{escape(s["audit_log"]["head"][:12])}</span></p>'

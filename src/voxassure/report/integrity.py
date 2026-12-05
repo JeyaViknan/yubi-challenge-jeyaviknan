@@ -165,7 +165,7 @@ def integrity_page(r: ReportInputs) -> str:
             "changed behaviour between versions.",
             f"Audit · {audit_crumb(r)}",
         )
-        + status_banner(r)
+        + ("" if r.statement["health"] == "HEALTHY" else status_banner(r))  # the tiles say it
         + figures
         + tabs(
             "integrity",

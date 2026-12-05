@@ -103,44 +103,40 @@ def _figures(r: ReportInputs) -> str:
     cells = [
         kpi("Calls audited", num(total),
             f"{len(versions)} agent version{'s' * (len(versions) != 1)}"),
-        kpi("Failed", num(failed), f"{share(failed, total)} broke a rule",
-            route("calls", verdict="FAIL"), "bad"),
-        kpi("Needs review", num(review), f"{share(review, total)} for a person to decide",
-            route("calls", verdict="ESCALATE"), "warn"),
-        kpi("Passed", num(passed), f"{share(passed, total)} of calls",
-            route("calls", verdict="PASS"), "ok"),
+        _verdicts(total, failed, review, passed),
         kpi("Critical", num(critical_calls),
             f"calls · {num(critical_findings)} violations", route("calls", severity="critical")),
         kpi("Caught, unseen phrasing", catch_value, escape(catch_sub),
             route("detection"), tag=catch_tag),
     ]  # fmt: skip
-    return kpis(cells, "Audit figures") + _verdict_mix(total, failed, review, passed)
+    return kpis(cells, "Audit figures", columns=6)
 
 
-def _verdict_mix(total: int, failed: int, review: int, passed: int) -> str:
-    """The verdict split as one bar, each part labelled with its share and opening its calls."""
-    if not total:
-        return ""
-    parts = [("fail", "FAIL", "Failed", "Failed", failed),
-             ("review", "ESCALATE", "Needs review", "Review", review),
-             ("pass", "PASS", "Passed", "Passed", passed)]  # fmt: skip
-    segs = []
-    for cls, verdict, label, short, n in parts:
-        if not n:
-            continue
-        part = share(n, total)
-        inside = ""
-        if n / total >= 0.08:  # wide enough to carry its label
-            inside = f'<span class="mix-l" aria-hidden="true">{short} {part}</span>'
-        segs.append(
-            f'<a class="mix-seg seg-{cls}{" narrow" if n / total < 0.25 else ""}" '
-            f'style="flex-grow:{n}" '
-            f'href="{route("calls", verdict=verdict)}" title="{label}: {num(n)} calls ({part})">'
-            f'{inside}<span class="sr">{label}: {num(n)} calls, {part}</span></a>'
-        )
+def _verdicts(total: int, failed: int, review: int, passed: int) -> str:
+    """The verdict split as one figure: three counts that read like the figures beside them,
+    tied by a single part-to-whole bar underneath. Failures carry the colour; passes stay
+    quiet. Each count opens its calls."""
+    parts = [("fail", "FAIL", "Failed", failed), ("review", "ESCALATE", "Needs review", review),
+             ("pass", "PASS", "Passed", passed)]  # fmt: skip
+    stats = "".join(
+        f'<a class="vstat" href="{route("calls", verdict=verdict)}">'
+        f'<span class="kpi-label"><i class="vkey v-{cls}"></i>{label}</span>'
+        f'<span class="kpi-value">{num(n)}<span class="vstat-p">{share(n, total)}</span></span>'
+        "</a>"
+        for cls, verdict, label, n in parts
+    )
+    segs = "".join(
+        f'<span class="vseg v-{cls}" style="flex-grow:{n}" title="{label}: {num(n)} '
+        f'({share(n, total)})"></span>'
+        for cls, _, label, n in parts
+        if n
+    )
+    said = ", ".join(f"{num(n)} {label.lower()}" for _, _, label, n in parts)
     return (
-        '<nav class="mix" aria-label="Verdicts as a share of calls">'
-        f'<div class="mix-bar">{"".join(segs)}</div></nav>'
+        '<div class="kpi kpi-verdicts" role="group" aria-label="Verdicts">'
+        f'<div class="vstats">{stats}</div>'
+        f'<span class="vbar" role="img" aria-label="Of {num(total)} calls: {said}">{segs}</span>'
+        "</div>"
     )
 
 
