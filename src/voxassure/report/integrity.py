@@ -397,7 +397,7 @@ def _drift_rows(r: ReportInputs, drift: dict[str, Any]) -> str:
             f'<i class="db-dot now" style="left:{alarm["rate"] / scale * 100:.1f}%"></i></span>'
             f'<span class="num db-rates">{pct(alarm["baseline_rate"])} → '
             f"<strong>{pct(alarm['rate'])}</strong></span>"
-            f'<span class="num db-z">{alarm["z"]:.1f}</span>'
+            f'<span class="num db-z">{_signed(alarm["z"])}</span>'
             f'<span class="num db-after{"" if alarm["detection"] else " muted"}">{after}</span>'
             "</li>"
         )
@@ -441,3 +441,9 @@ def _cusum_chart(r: ReportInputs, alarm: dict[str, Any]) -> str:
         f"{noticed} calls on {escape(alarm['version'])}.</p>",
         cls="chart-panel",
     )
+
+
+def _signed(z: float) -> str:
+    """z to one decimal, without a minus sign on values that round to zero ("-0.0")."""
+    text = f"{z:.1f}"
+    return "0.0" if text == "-0.0" else text

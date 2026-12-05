@@ -204,12 +204,14 @@ def test_drift_rows_put_the_alarm_first_on_a_shared_scale() -> None:
                 "z": z, "n": 400, "n_baseline": 2000,
                 "detection": {"calls": 86, "hours": 5.1} if alarm else None}  # fmt: skip
 
-    drift = {"checked": [pair("R2", 0.15, 0.11, False, -1.9), pair("R3", 0.071, 0.177, True, 7.2)]}
+    drift = {"checked": [pair("R2", 0.15, 0.11, False, -1.9), pair("R3", 0.071, 0.177, True, 7.2),
+                         pair("G1", 0.038, 0.038, False, -0.04)]}  # fmt: skip
     html = _drift_rows(SimpleNamespace(policy=policy()), drift)  # type: ignore[arg-type]
     rows = re.findall(r'<li class="db-row ([a-z]*)"', html)
-    assert rows == ["bad", ""]  # the alarm first; R2 fell, so it is neither alarm nor rise
+    assert rows == ["bad", "", ""]  # the alarm first; R2 fell, so it is neither alarm nor rise
     assert ">20%<" in html  # scale rounded up from the top rate, 17.7%
     assert "86 calls · 5.1 h" in html
+    assert "-0.0" not in html  # a z that rounds to zero carries no sign
 
 
 def test_calls_carry_the_lines_the_guard_would_stop(tiny_run: Path) -> None:
