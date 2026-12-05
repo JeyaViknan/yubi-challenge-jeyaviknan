@@ -77,16 +77,20 @@ def _low(interval: object) -> object:
     return interval[0] if isinstance(interval, list) else None
 
 
-def render(statement: dict[str, Any], metrics: dict[str, Any] | None) -> list[str]:
-    """The statement as printed lines (same order as the brief's §4.2 layout)."""
+def render(
+    statement: dict[str, Any], metrics: dict[str, Any] | None, out_dir: str = "out"
+) -> list[str]:
+    """The statement as printed lines (same order as the brief's §4.2 layout). `out_dir`
+    is the run's output folder, as the user gave it, for the paths the lines mention."""
     s = statement
     pack = f"{s['policy']['pack']}@{s['policy']['version']} ({s['policy']['hash'][:19]}…)"
     batch = s["batch"]
-    span = (
-        batch["first_day"]
-        if batch["first_day"] == batch["last_day"]
-        else (f"{batch['first_day']}..{batch['last_day']}")
-    )
+    if batch["first_day"] is None:
+        span = "dates unknown"  # no call carried a start time (plain text, bare CSV)
+    elif batch["first_day"] == batch["last_day"]:
+        span = batch["first_day"]
+    else:
+        span = f"{batch['first_day']}..{batch['last_day']}"
     lines = [f"ARGUS ASSURANCE STATEMENT · batch {span} · {s['calls_audited']} calls · pack {pack}"]
     verdicts = s["verdicts"]
     lines.append("Verdicts:           " + " · ".join(f"{k} {n}" for k, n in verdicts.items()))
@@ -121,7 +125,7 @@ def render(statement: dict[str, Any], metrics: dict[str, Any] | None) -> list[st
         if s.get("validation") is not None:
             lines.append(_validation_line(s["validation"]))
     lines.append(_canary_line(s["canaries"], s["health"], breaches))
-    lines.append(_sampling_line(s["unflagged"]))
+    lines.append(_sampling_line(s["unflagged"], out_dir))
     lines.append(_drift_line(s["drift"]))
     review = s["review"]
     lines.append(
@@ -133,7 +137,7 @@ def render(statement: dict[str, Any], metrics: dict[str, Any] | None) -> list[st
     lines.append(f"Degraded-mode rules:{' ' + ', '.join(degraded) if degraded else ' none'}")
     lines.append(f"Ingest:             {s['ingest']['errors']} malformed records skipped")
     lines.append(
-        f"Incidents:          {s['incidents']} critical-violation records in out/incidents/"
+        f"Incidents:          {s['incidents']} critical-violation records in {out_dir}/incidents/"
     )
     log = s["audit_log"]
     lines.append(
@@ -177,12 +181,12 @@ def _canary_line(canaries: dict[str, Any] | None, health: str, breaches: int) ->
     )
 
 
-def _sampling_line(unflagged: dict[str, Any]) -> str:
+def _sampling_line(unflagged: dict[str, Any], out_dir: str = "out") -> str:
     bound = unflagged.get("bound")
     if bound is None:
         return (
             f"Unflagged calls:    {unflagged['sampled']} sampled for review →"
-            " out/review_sample.jsonl (no labels: bound = one-sided 95% Clopper–Pearson"
+            f" {out_dir}/review_sample.jsonl (no labels: bound = one-sided 95% Clopper–Pearson"
             " upper limit on k found in n reviewed)"
         )
     return (

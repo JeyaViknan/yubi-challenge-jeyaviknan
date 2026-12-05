@@ -60,6 +60,8 @@ def load_inputs(directory: Path) -> LoadedInputs:
 
 
 def _read_calls(directory: Path) -> tuple[list[Call], list[IngestError], str]:
+    if not directory.is_dir():
+        raise FileNotFoundError(f"input folder not found: {directory}")
     jsonl = directory / "calls.jsonl"
     if jsonl.exists():
         calls, errors = read_jsonl(jsonl, Call)

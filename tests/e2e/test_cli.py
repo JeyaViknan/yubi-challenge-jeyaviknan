@@ -42,6 +42,19 @@ def test_malformed_lines_are_reported_not_fatal(tmp_path: Path) -> None:
     assert 'class="src-tag"' not in page
 
 
+@pytest.mark.parametrize("folder", ["missing", "empty"])
+def test_a_missing_or_empty_input_folder_is_a_one_line_error(
+    folder: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "empty").mkdir()
+    code = main(["run", "--input", str(tmp_path / folder), "--out", str(tmp_path / "out")])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert err.startswith("voxassure: error: ")
+    assert "Traceback" not in err
+    assert len(err.strip().splitlines()) == 1
+
+
 def test_recorded_judge_decides_band_turns(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -147,6 +160,20 @@ def test_statement_reports_the_assurance_layer(tiny_run: Path) -> None:
     assert f"{statement['audit_log']['records']} records" in lines["Audit log"]
     sample = (tiny_run / "review_sample.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(sample) == statement["unflagged"]["sampled"] == statement["verdicts"]["PASS"]
+
+
+def test_statement_names_unknown_dates_and_the_real_output_folder(tiny_run: Path) -> None:
+    from voxassure.statement import render
+
+    statement = json.loads((tiny_run / "assurance.json").read_text(encoding="utf-8"))
+    statement["batch"] = {"first_day": None, "last_day": None}
+    statement["unflagged"] = {"sampled": 2, "bound": None}
+    rendered = render(statement, None, "runs/day1")
+    assert "· batch dates unknown ·" in rendered[0]
+    assert "None" not in rendered[0]
+    lines = {line.split(":", 1)[0]: line for line in rendered}
+    assert lines["Incidents"].endswith("records in runs/day1/incidents/")
+    assert "→ runs/day1/review_sample.jsonl" in lines["Unflagged calls"]
 
 
 def test_eval_rescores_a_finished_run(

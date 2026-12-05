@@ -168,7 +168,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         validation=args.validation or profile_path(args.pack),
     )
     outcome = run(options, policy)
-    for line in render(outcome.statement, outcome.metrics):
+    for line in render(outcome.statement, outcome.metrics, args.out.as_posix()):
         print(line)
     return outcome.exit_code
 
@@ -318,7 +318,17 @@ def _cmd_redteam(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run one command. A missing input file or folder is a usage error: one line on
+    stderr and exit code 2, not a traceback."""
     args = _build_parser().parse_args(argv)
+    try:
+        return _dispatch(args)
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        print(f"voxassure: error: {exc}", file=sys.stderr)
+        return 2
+
+
+def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "run":
         return _cmd_run(args)
     if args.command == "gen":
