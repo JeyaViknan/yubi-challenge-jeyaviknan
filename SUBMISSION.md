@@ -38,7 +38,7 @@ A lender's AI voice agents make 100,000 recovery calls a day under the RBI recov
 
 <table><tr><td><img src="docs/assets/overview.png" alt="Overview page"></td><td><img src="docs/assets/calls-guard-replay.png" alt="Calls page, guard replay"></td></tr></table>
 
-One offline `report.html` (CSP `default-src 'none'`, redacted transcripts) with five pages: **Overview**, **Rules**, **Calls** (conversation view, guard replay), **Integrity** and **Detection**. The guard is a Python API; the CLI offers `run`, `explain` and `verify-log`.
+One offline `report.html` (CSP `default-src 'none'`, redacted transcripts; [live copy](https://jeyaviknan.github.io/yubi-challenge-jeyaviknan/)) with five pages: **Overview**, **Rules**, **Calls** (conversation view, guard replay), **Integrity** and **Detection**. The guard is a Python API; the CLI offers `run`, `explain` and `verify-log`.
 
 ## 4. System Architecture & Technical Approach
 

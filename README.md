@@ -17,6 +17,7 @@
   <a href="https://github.com/JeyaViknan/yubi-challenge-jeyaviknan/actions/workflows/ci.yml"><img src="https://github.com/JeyaViknan/yubi-challenge-jeyaviknan/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <img src="https://img.shields.io/badge/python-3.12-3776AB" alt="Python 3.12">
   <img src="https://img.shields.io/badge/runs-offline-555" alt="Runs offline, no API keys">
+  <a href="https://jeyaviknan.github.io/yubi-challenge-jeyaviknan/"><img src="https://img.shields.io/badge/live_report-open-0066cc" alt="Open the live report"></a>
 </p>
 
 <p align="center">
@@ -53,7 +54,7 @@ Two principles run through all of it:
 
 ## The product
 
-Argus produces one self-contained `report.html`: five pages, no server, no external assets, every transcript redacted.
+Argus produces one self-contained `report.html`: five pages, no server, no external assets, every transcript redacted. **[Open the live report](https://jeyaviknan.github.io/yubi-challenge-jeyaviknan/)**, rebuilt from the sample data by CI on every push to main.
 
 <p align="center">
   <img src="docs/assets/calls-guard-replay.png" alt="The Calls page replaying a call and stopping on a threatening agent line" width="100%">
