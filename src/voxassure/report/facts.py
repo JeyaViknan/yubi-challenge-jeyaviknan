@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from voxassure.assurance.stats import wilson_interval
 from voxassure.policy.compiler import CompiledPolicy
 from voxassure.policy.dsl import FuzzyRule, WindowCountRule
+from voxassure.report.ui import period
 from voxassure.schema import Call, Outcome, Severity, Verdict, VerdictKind
 from voxassure.system_rules import CONFLICT, INCOMPLETE, LOW_ASR
 
@@ -49,6 +50,12 @@ class RuleInfo:
     layer: str  # exact | fuzzy | cross-call | system
     cite: str
     hint: str  # what the agent should do instead (the pack's guard hint)
+
+
+def audit_crumb(r: ReportInputs) -> str:
+    """The audit's name in the shell and page headers: its period."""
+    batch = r.statement["batch"]
+    return period(batch["first_day"], batch["last_day"])
 
 
 def rule_info(policy: CompiledPolicy, rule_id: str) -> RuleInfo:

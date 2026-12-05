@@ -1,4 +1,4 @@
-"""The Calls page: an investigation workspace (call list, transcript, findings).
+"""The Calls page: an investigation workspace (filters, call list, transcript, findings).
 
 The page ships the redacted calls as JSON inside a <script type="application/json">
 element; the script in static.py builds every piece of it with `textContent`, so a
@@ -12,8 +12,8 @@ import json
 from html import escape
 from typing import TYPE_CHECKING, Any
 
-from voxassure.report.facts import rule_info, rule_order
-from voxassure.report.ui import num
+from voxassure.report.facts import audit_crumb, rule_info, rule_order
+from voxassure.report.ui import VERDICT_BADGE, dot, num, page_head, route
 from voxassure.schema import Call, Outcome, Severity, Speaker, Verdict, VerdictKind
 
 if TYPE_CHECKING:
@@ -160,39 +160,52 @@ def calls_page(r: ReportInputs) -> str:
         else f"The {num(shown)} most important of {num(len(r.verdicts))} calls (critical, failed, "
         "needing review, then the review sample). Every verdict is in out/verdicts.jsonl."
     )
+    verdicts = r.statement["verdicts"]
+    quick = "".join(
+        f'<a class="ph-stat" href="{route("calls", verdict=key)}">{dot(kind)}'
+        f'<span class="ph-stat-n">{num(verdicts[key])}</span>'
+        f'<span class="ph-stat-l">{escape(label)}</span></a>'
+        for key, (kind, label) in VERDICT_BADGE.items()
+    )
     return (
         '<section class="page page-calls" data-page="calls" aria-labelledby="calls-title">'
-        '<div class="page-head"><h1 id="calls-title">Calls</h1>'
-        f'<p class="lede">{escape(scope)} Transcripts are shown as Argus saw them, with '
-        "personal data redacted.</p></div>"
-        '<div class="workspace">'
-        '<aside class="pane list-pane" aria-label="Call list"><div class="list-controls">'
+        + page_head(
+            "calls",
+            "Calls",
+            f"{escape(scope)} Transcripts are shown as Argus saw them, with personal data "
+            "redacted. Highlighted words are the evidence behind a finding.",
+            f"Audit · {audit_crumb(r)}",
+            f'<nav class="ph-stats" aria-label="Calls by verdict">{quick}</nav>',
+        )
+        + '<div class="toolbar calls-toolbar" role="group" aria-label="Call filters">'
         '<label class="search"><span class="sr">Search calls</span>'
         '<input id="f-search" type="search" autocomplete="off" spellcheck="false" '
-        'placeholder="Search id or words   /"></label>'
+        'placeholder="Search id or words"><kbd aria-hidden="true">/</kbd></label>'
         '<div class="seg" id="f-verdict" role="group" aria-label="Verdict">'
         '<button type="button" data-v="" aria-pressed="true">All</button>'
         '<button type="button" data-v="FAIL" aria-pressed="false">Failed</button>'
         '<button type="button" data-v="ESCALATE" aria-pressed="false">Review</button>'
         '<button type="button" data-v="PASS" aria-pressed="false">Passed</button></div>'
-        '<div class="selects">'
         '<label><span class="sr">Rule</span><select id="f-rule">'
         '<option value="">Any rule</option></select></label>'
         '<label><span class="sr">Severity</span><select id="f-severity">'
         '<option value="">Any severity</option><option value="critical">Critical</option>'
         '<option value="major">Major</option><option value="minor">Minor</option></select></label>'
         '<label><span class="sr">Agent version</span><select id="f-version">'
-        '<option value="">Any agent version</option></select></label></div>'
-        '<div class="list-meta"><span id="call-count" aria-live="polite"></span>'
-        '<button type="button" class="text-btn" id="f-clear" hidden>Clear filters</button></div>'
+        '<option value="">Any agent version</option></select></label>'
+        '<button type="button" class="text-btn" id="f-clear" hidden>Clear filters</button>'
         "</div>"
+        '<div class="workspace">'
+        '<aside class="pane list-pane" aria-label="Call list">'
+        '<div class="pane-head"><span class="pane-title">Calls</span>'
+        '<span class="pane-meta" id="call-count" aria-live="polite"></span></div>'
         '<div id="call-list" class="call-list" role="listbox" aria-label="Calls" tabindex="0">'
-        "</div></aside>"
+        "</div>"
+        '<p class="pane-foot"><kbd>j</kbd> <kbd>k</kbd> next and previous call</p></aside>'
         '<section class="pane transcript-pane" id="call-detail" aria-label="Transcript">'
         '<div class="empty"><p class="empty-title">Pick a call to read it</p>'
         "<p>The transcript appears here. Highlighted words are the evidence behind a finding; "
-        "hover one to see why it was flagged. Use <kbd>j</kbd> and <kbd>k</kbd> to move "
-        "through the list.</p></div></section>"
+        "hover one to see why it was flagged.</p></div></section>"
         '<aside class="pane context-pane" id="call-findings" aria-label="Findings">'
         '<div class="empty"><p class="empty-title">Findings</p><p>What Argus found in the '
         "selected call, why it matters and what to do next.</p></div></aside>"

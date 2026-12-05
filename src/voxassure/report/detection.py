@@ -1,6 +1,9 @@
 """The Detection page: how well Argus detects, how the cascade decides, what it costs.
 
-Each chart says what it measures and why it matters, and has its numbers one click away.
+Four tabs share one header and key-figure strip: catch rate by how unfamiliar the wording
+was, the cascade and its thresholds, calibration against review cost, and the target miss
+rate against the achieved one. Each chart says what it measures and why it matters, and
+has its numbers one click away.
 """
 
 from __future__ import annotations
@@ -9,33 +12,119 @@ from html import escape
 from typing import TYPE_CHECKING, Any
 
 from voxassure.fuzzy.curves import achieved_miss, calibration_turns, cost_recall, reliability
-from voxassure.report.facts import SPLIT_LABELS, split_catch
+from voxassure.report.facts import SPLIT_LABELS, SplitCatch, audit_crumb, split_catch
 from voxassure.report.svg import Axes, Marker, Series, legend, line_chart, nice_ticks, percent
-from voxassure.report.ui import ci, empty, head, more, num, pct, table
+from voxassure.report.ui import (
+    about,
+    bar,
+    ci,
+    empty,
+    kpi,
+    kpis,
+    more,
+    num,
+    page_head,
+    panel,
+    pct,
+    table,
+    tabs,
+)
 from voxassure.schema import Tier
 
 if TYPE_CHECKING:
     from voxassure.report.html import ReportInputs
 
+CATCH_FIGURES = (
+    ("dev", "Caught, familiar phrasing"),
+    ("heldout", "Caught, unseen phrasing"),
+    ("redteam", "Caught, attacks"),
+)
+NOT_MEASURED = (
+    "Catch rates need labelled calls with planted violations. This batch has none; the "
+    "passed-call sample on the Integrity page is the check that works without labels."
+)
+
 
 def detection_page(r: ReportInputs) -> str:
+    has_cascade = r.policy.cascade is not None and bool(r.policy.fuzzy_rules)
+    items = [("catch", "Catch rate", _catch(r)), ("cascade", "Cascade", _cascade(r))]
+    if has_cascade:
+        items.append(("calibration", "Calibration and cost", _calibration(r)))
+    if r.metrics is not None and has_cascade:
+        items.append(("miss", "Miss rate", _miss(r)))
     return (
         '<section class="page page-detection" data-page="detection" '
         'aria-labelledby="detection-title">'
-        '<div class="page-head"><h1 id="detection-title">Detection</h1>'
-        '<p class="lede">How reliably Argus finds violations, how it decides borderline '
-        "language, and what human review costs.</p></div>" + _catch(r) + _cascade(r) + "</section>"
+        + page_head(
+            "detection",
+            "Detection",
+            "How reliably Argus finds violations, how it decides borderline language, and "
+            "what human review costs.",
+            f"Audit · {audit_crumb(r)}",
+        )
+        + _figures(r)
+        + tabs("detection", items)
+        + "</section>"
     )
+
+
+def _t3_share(r: ReportInputs) -> float | None:
+    fuzzy = {rule.id for rule in r.policy.fuzzy_rules}
+    applicable = [v for v in r.verdicts if fuzzy & set(v.rules_evaluated)]
+    if not applicable:
+        return None
+    reviewed = sum(1 for v in applicable if any(f.tier is Tier.T3 for f in v.findings))
+    return reviewed / len(applicable)
+
+
+def _figures(r: ReportInputs) -> str:
+    s = r.statement
+    pooled = {c.split: c for c in split_catch(s)}
+    cells = []
+    for split, label in CATCH_FIGURES:
+        c = pooled.get(split)
+        if c is None:
+            cells.append(kpi(label, "–", "not measured on this batch"))
+            continue
+        cells.append(
+            kpi(label, pct(c.rate), f"≥ {pct(c.low)} at 95% · {num(c.caught)}/{num(c.planted)}")
+        )
+    gap = _gap(pooled)
+    cells.append(kpi("Familiar to unseen", gap[0], gap[1]))
+    review = s["review"]
+    share = _t3_share(r)
+    cells.append(
+        kpi(
+            "Calls ending in review",
+            pct(review["escalated_share"]),
+            f"{num(review['judge_requests'])} turns sent to review",
+        )
+    )
+    cells.append(
+        kpi(
+            "Review band share",
+            pct(share) if share is not None else "–",
+            "of calls the language-model rules apply to"
+            if share is not None
+            else "no language-model rule applies",
+        )
+    )
+    return kpis(cells, "Detection figures")
+
+
+def _gap(pooled: dict[str, SplitCatch]) -> tuple[str, str]:
+    """The change in catch rate from familiar to unseen phrasing, over all rules (the same
+    pooled rates as the figures beside it; the Catch rate tab splits it by rule layer)."""
+    if "dev" not in pooled or "heldout" not in pooled:
+        return "–", "needs familiar and unseen labelled calls"
+    points = (pooled["heldout"].rate - pooled["dev"].rate) * 100
+    if abs(points) < 0.05:
+        return "no change", "catch rate, all rules"
+    sign = "−" if points < 0 else "+"
+    return f"{sign}{abs(points):.1f} pts", "catch rate, all rules"
 
 
 # --- does Argus catch violations? -----------------------------------------------------------
-
-
-def _catch_bar(rate: float, low: float) -> str:
-    return (
-        f'<span class="catch-bar"><i style="width:{rate * 100:.1f}%"></i>'
-        f'<b style="left:{low * 100:.1f}%" title="95% lower bound"></b></span>'
-    )
 
 
 def _shift(name: str, familiar: float, unseen: float) -> str:
@@ -48,95 +137,112 @@ def _shift(name: str, familiar: float, unseen: float) -> str:
 
 def _catch(r: ReportInputs) -> str:
     s = r.statement
-    title = "Does Argus catch violations?"
     exact, fuzzy = split_catch(s, ("exact",)), split_catch(s, ("fuzzy",))
     if not exact and not fuzzy:
-        return head(title) + empty(
-            "Not measured on this batch",
-            "Catch rates need labelled calls with planted violations. This batch has none; "
-            "the passed-call sample on the Integrity page is the check that works without "
-            "labels.",
+        return panel(
+            "Catch rate by data split",
+            empty("Not measured on this batch", NOT_MEASURED),
+            pid="catch-rate-title",
         )
     by_split = {c.split: c for c in exact}
     fuzzy_by_split = {c.split: c for c in fuzzy}
     rows = []
     for split in ("dev", "heldout", "redteam"):
-        label, description = SPLIT_LABELS[split]
-        cells = []
-        for name, source in (("Exact rules", by_split), ("Language-model rules", fuzzy_by_split)):
-            c = source.get(split)
-            if c is None:
-                cells.append(f'<div class="cr-cell"><span class="muted">{name}: –</span></div>')
-                continue
-            cells.append(
-                f'<div class="cr-cell"><span class="cr-name">{name}</span>'
-                f'{_catch_bar(c.rate, c.low)}<span class="cr-n">{pct(c.rate)}</span>'
-                f'<span class="cr-sub">{num(c.caught)}/{num(c.planted)} · '
-                f"≥ {pct(c.low)}</span></div>"
-            )
         if all(split not in source for source in (by_split, fuzzy_by_split)):
             continue
-        rows.append(
-            f'<li class="cr-row"><div class="cr-split"><p class="cr-label">{escape(label)}</p>'
-            f'<p class="cr-desc">{escape(description)}</p></div>{"".join(cells)}</li>'
-        )
+        label, description = SPLIT_LABELS[split]
+        first = True
+        for name, source in (("Exact rules", by_split), ("Language-model rules", fuzzy_by_split)):
+            head = (
+                f'<th scope="rowgroup" rowspan="2"><span class="t-strong">{escape(label)}</span>'
+                f'<span class="t-sub">{escape(description)}</span></th>'
+                if first
+                else ""
+            )
+            first = False
+            c = source.get(split)
+            if c is None:
+                rows.append(
+                    f'<tr class="{"group-start" if head else ""}">{head}<td>{name}</td>'
+                    '<td class="bar-cell"></td><td class="num muted" colspan="3">'
+                    "no planted violations</td></tr>"
+                )
+                continue
+            rows.append(
+                f'<tr class="{"group-start" if head else ""}">{head}<td>{name}</td>'
+                f'<td class="bar-cell">{bar(c.rate, "accent", c.low)}</td>'
+                f'<td class="num"><strong>{pct(c.rate)}</strong></td>'
+                f'<td class="num">{pct(c.low)}</td>'
+                f'<td class="num">{num(c.caught)} / {num(c.planted)}</td></tr>'
+            )
     shifts = []
     for name, source in (("exact rules", by_split), ("language-model rules", fuzzy_by_split)):
         if "dev" in source and "heldout" in source:
             shifts.append(_shift(name, source["dev"].rate, source["heldout"].rate))
     gap = (
-        f'<p class="interpret">From familiar to unseen phrasing, the catch rate '
+        f'<p class="callout">From familiar to unseen phrasing, the catch rate '
         f"{' and '.join(shifts)}. That difference is the estimate of how Argus does on wording "
         "it was not built around.</p>"
         if shifts
         else ""
     )
-    return (
-        head(
-            title,
-            "Share of planted violations caught (failed or sent for review), by how unfamiliar "
-            "the calls were. The tick on each bar is the 95% lower bound.",
-        )
-        + f'<ul class="cr-list">{"".join(rows)}</ul>{gap}'
+    body = (
+        '<div class="table-wrap"><table class="data catch-table"><thead><tr><th>Data</th>'
+        '<th>Rules</th><th class="bar-cell">Caught</th><th class="num">Rate</th>'
+        '<th class="num">95% lower bound</th><th class="num">Caught / planted</th></tr></thead>'
+        f"<tbody>{''.join(rows)}</tbody></table></div>"
+    )
+    return panel(
+        "Catch rate by data split",
+        body,
+        pid="catch-rate-title",
+        sub="Share of planted violations caught (failed or sent for review). The tick on each "
+        "bar is the 95% lower bound.",
+        flush=True,
+        foot=gap
+        + about(
+            "How the catch rate is measured",
+            "<p>Labelled calls carry planted violations. A violation counts as caught when its "
+            "call failed or was sent for review for that rule. Familiar phrasing comes from the "
+            "families used to build the rules; unseen phrasing from held-out families never "
+            "used to build or tune; attacks from red-team families written to evade detection. "
+            "The lower bound is a Wilson 95% interval, so small splits get wide ranges.</p>",
+        ),
     )
 
 
 # --- the cascade ---------------------------------------------------------------------------
 
 
-def _t3_share(r: ReportInputs) -> float | None:
-    fuzzy = {rule.id for rule in r.policy.fuzzy_rules}
-    applicable = [v for v in r.verdicts if fuzzy & set(v.rules_evaluated)]
-    if not applicable:
-        return None
-    reviewed = sum(1 for v in applicable if any(f.tier is Tier.T3 for f in v.findings))
-    return reviewed / len(applicable)
-
-
 def _cascade(r: ReportInputs) -> str:
     cascade = r.policy.cascade
     rules = r.policy.fuzzy_rules
-    title = "How borderline language is decided"
     if cascade is None or not rules:
-        return head(title) + empty("No language-model rules", "This pack has only exact rules.")
+        return panel(
+            "How borderline language is decided",
+            empty("No language-model rules", "This pack has only exact rules."),
+            pid="cascade-title",
+        )
     review = r.statement["review"]
     share = _t3_share(r)
     names = ", ".join(rule.title.lower() for rule in rules)
     flow = (
-        '<ol class="flow">'
-        '<li><p class="flow-step">1 · Cue words</p><p>A lexicon of phrases in English, Hindi '
-        "and Tamil (romanised) marks likely trouble.</p></li>"
-        '<li><p class="flow-step">2 · Classifier</p><p>A per-rule model scores each agent turn. '
-        "Clear scores pass or fail on the spot.</p></li>"
-        '<li><p class="flow-step">3 · Review</p><p>Scores in the band between go to a person '
-        f"(or an LLM judge if configured). This batch: {num(review['judge_requests'])} turns, "
-        f"{pct(share) if share is not None else '–'} of the calls these rules apply to.</p></li>"
-        "</ol>"
+        '<ol class="stepper">'
+        '<li><span class="step-n">1</span><div><p class="step-title">Cue words</p><p>A lexicon '
+        "of phrases in English, Hindi and Tamil (romanised) marks likely trouble.</p></div></li>"
+        '<li><span class="step-n">2</span><div><p class="step-title">Classifier</p><p>A '
+        "per-rule model scores each agent turn. Clear scores pass or fail on the spot.</p>"
+        "</div></li>"
+        '<li><span class="step-n">3</span><div><p class="step-title">Review</p><p>Scores in '
+        "the band between go to a person (or an LLM judge if configured). This batch: "
+        f"{num(review['judge_requests'])} turns, "
+        f"{pct(share) if share is not None else '–'} of the calls these rules apply to.</p>"
+        "</div></li></ol>"
     )
-    curve = cost_recall(cascade, rules, calibration_turns(cascade, rules))
     thresholds = [
         [
-            f'{escape(rule.title)} <span class="mono muted">{escape(rule.id)}</span>',
+            f'<span class="t-strong">{escape(rule.title)}</span>'
+            f'<span class="t-sub mono">{escape(rule.id)}</span>',
             f"{rule.alpha:g}",
             f"{cascade.models[rule.id].clear_below:.4f}",
             f"{cascade.models[rule.id].fail_at:.4f}",
@@ -145,44 +251,59 @@ def _cascade(r: ReportInputs) -> str:
         ]
         for rule in rules
     ]
+    return panel(
+        "How borderline language is decided",
+        flow,
+        pid="cascade-title",
+        sub=f"Used for rules no keyword list can check reliably: {escape(names)}.",
+    ) + panel(
+        "Thresholds per rule",
+        table(
+            [
+                "Rule",
+                "Target miss rate α",
+                "Pass below",
+                "Fail at",
+                "Calibration turns (violating / clean)",
+            ],
+            thresholds,
+            numeric={1, 2, 3, 4},
+        ),
+        pid="thresholds-title",
+        flush=True,
+        foot=about(
+            "Why the pass threshold is trusted",
+            "<p>The pass threshold is split-conformal: if new violations resemble the "
+            "calibration set, at most α of them score below it. New phrasing breaks that "
+            "assumption, which is why planted test calls and drift alarms back it up.</p>",
+        ),
+    )
+
+
+# --- calibration and cost ------------------------------------------------------------------
+
+
+def _calibration(r: ReportInputs) -> str:
+    cascade = r.policy.cascade
+    assert cascade is not None
+    rules = r.policy.fuzzy_rules
+    curve = cost_recall(cascade, rules, calibration_turns(cascade, rules))
+    review = r.statement["review"]
     tokens = review["judge_tokens_per_day_estimate"]
+    cost = panel(
+        "Review cost",
+        f'<p class="callout">{pct(review["escalated_share"])} of calls in this batch ended in '
+        "review. If an LLM judge took the review band, it would need about "
+        f"{num(tokens['tokens'])} tokens a day at {num(tokens['calls_per_day'])} calls "
+        f"({escape(tokens['method'])}).</p>",
+        pid="review-cost-title",
+    )
     return (
-        head(
-            title,
-            f"Used for rules no keyword list can check reliably: {escape(names)}.",
-        )
-        + flow
-        + more(
-            "Thresholds per rule",
-            table(
-                [
-                    "Rule",
-                    "Target miss rate α",
-                    "Pass below",
-                    "Fail at",
-                    "Calibration turns (violating / clean)",
-                ],
-                thresholds,
-                numeric={1, 2, 3, 4},
-            )
-            + '<p class="note muted">The pass threshold is split-conformal: if new violations '
-            "resemble the calibration set, at most α of them score below it. New phrasing breaks "
-            "that assumption, which is why planted test calls and drift alarms back it up.</p>",
-        )
-        + '<div class="charts">'
+        '<div class="charts">'
         + _cost_recall_chart(r, curve)
         + _reliability_chart(r)
         + "</div>"
-        + _miss(r)
-        + head(
-            "Review cost",
-            "",
-            level=3,
-        )
-        + f'<p class="interpret">{pct(review["escalated_share"])} of calls in this batch ended '
-        f"in review. If an LLM judge took the review band, it would need about "
-        f"{num(tokens['tokens'])} tokens a day at {num(tokens['calls_per_day'])} calls "
-        f"({escape(tokens['method'])}).</p>"
+        + cost
     )
 
 
@@ -231,17 +352,17 @@ def _cost_recall_chart(r: ReportInputs, curve: list[dict[str, Any]]) -> str:
     ]
     planted = curve[0]["planted"] if curve else 0
     calls = curve[0]["calls"] if curve else 0
-    return (
-        '<figure class="chart-card"><p class="fig-title">What a stricter target costs</p>'
-        f"{keys}{chart}<figcaption><strong>Why it matters:</strong> lowering the target miss "
-        "rate α catches more but sends more calls to people. Measured on calibration calls "
-        "scored by models that never saw their phrasing family, so it reflects unfamiliar "
-        f"wording.{_operating_point(curve, alphas)}</figcaption>"
-        + more(
+    return panel(
+        "What a stricter target costs",
+        f'{keys}{chart}<p class="caption"><strong>Why it matters:</strong> lowering the '
+        "target miss rate α catches more but sends more calls to people. Measured on "
+        "calibration calls scored by models that never saw their phrasing family, so it "
+        f"reflects unfamiliar wording.{_operating_point(curve, alphas)}</p>",
+        cls="chart-panel",
+        foot=more(
             f"Values ({num(calls)} calibration calls, {num(planted)} violating turns)",
-            table(headers, rows, numeric=set(range(len(headers)))),
-        )
-        + "</figure>"
+            table(headers, rows, numeric=set(range(len(headers))), cls="compact"),
+        ),
     )
 
 
@@ -291,25 +412,30 @@ def _reliability_chart(r: ReportInputs) -> str:
          f"{pct(b['observed'])} <span class=\"ci\">{ci(b['observed_ci95'])}</span>"]
         for b in bins
     ]  # fmt: skip
-    return (
-        '<figure class="chart-card"><p class="fig-title">Can a score be read as a probability?'
-        f"</p>{keys}{chart}<figcaption><strong>Why it matters:</strong> points on the dashed "
-        "line would mean a score of 0.8 is an 80% chance of a violation."
+    return panel(
+        "Can a score be read as a probability?",
+        f'{keys}{chart}<p class="caption"><strong>Why it matters:</strong> points on the '
+        "dashed line would mean a score of 0.8 is an 80% chance of a violation."
         f"{_calibration_reading(bins)} Argus relies only on the ranking, through the "
-        "thresholds, not on the score as a probability.</figcaption>"
-        + more(
+        "thresholds, not on the score as a probability.</p>",
+        cls="chart-panel",
+        foot=more(
             "Values",
             table(
-                ["Score bin", "Turns", "Mean score", "Violations [95% CI]"], rows, numeric={1, 2, 3}
+                ["Score bin", "Turns", "Mean score", "Violations [95% CI]"],
+                rows,
+                numeric={1, 2, 3},
+                cls="compact",
             ),
-        )
-        + "</figure>"
+        ),
     )
 
 
+# --- target against achieved miss rate -----------------------------------------------------
+
+
 def _miss(r: ReportInputs) -> str:
-    if r.metrics is None:
-        return ""
+    assert r.metrics is not None
     rows = [
         [
             escape(SPLIT_LABELS.get(row["split"], (row["split"], ""))[0]),
@@ -319,9 +445,16 @@ def _miss(r: ReportInputs) -> str:
         ]
         for row in achieved_miss(r.metrics, r.policy.fuzzy_rules)
     ]
-    return head(
+    return panel(
         "Target against achieved miss rate",
-        "A miss is a planted violation with no finding at all. With few planted violations "
-        "the range is wide; the range, not the point, is the claim.",
-        level=3,
-    ) + table(["Data", "Target α", "Missed", "Miss rate [95% CI]"], rows, numeric={2, 3})
+        table(["Data", "Target α", "Missed", "Miss rate [95% CI]"], rows, numeric={2, 3}),
+        pid="miss-title",
+        sub="A miss is a planted violation with no finding at all, for the language-model rules.",
+        flush=True,
+        foot=about(
+            "Reading the range",
+            "<p>With few planted violations the range is wide; the range, not the point, is "
+            "the claim. The target α holds only when new violations resemble the calibration "
+            "set, so unseen phrasing and attacks may exceed it.</p>",
+        ),
+    )

@@ -1,8 +1,9 @@
 """The Overview page: can Argus be trusted, how bad is it, and where to look first.
 
-Order is deliberate: the self-check line comes first because every number under it
-depends on Argus working; then one headline sentence and the verdict split; then a
-ranked list of what needs attention, each row linking to the evidence.
+Order is deliberate. The health statement comes first because every number under it
+depends on Argus working. Then the key figures (each opens the calls behind it) and the
+verdict split. Then a ranked table of what needs attention next to the audit's health
+and its trend within the period, and last how reliably Argus catches violations.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from voxassure.report.facts import (
     SPLIT_LABELS,
     Bucket,
     RuleActivity,
+    audit_crumb,
     by_day,
     by_version,
     calls_with_critical,
@@ -24,7 +26,23 @@ from voxassure.report.facts import (
     rule_info,
     split_catch,
 )
-from voxassure.report.ui import day_label, dot, num, pct, period, route, share
+from voxassure.report.integrity import STATUS, checks, drift_check, status_banner
+from voxassure.report.ui import (
+    about,
+    bar,
+    chip,
+    day_label,
+    dot,
+    empty,
+    kpi,
+    kpis,
+    num,
+    page_head,
+    panel,
+    pct,
+    route,
+    share,
+)
 
 if TYPE_CHECKING:
     from voxassure.report.html import ReportInputs
@@ -35,147 +53,79 @@ TOP_REASONS = 3
 
 def overview_page(r: ReportInputs) -> str:
     return (
-        '<section class="page page-overview" data-page="overview" aria-label="Overview">'
-        + integrity_line(r)
-        + _headline(r)
+        '<section class="page page-overview" data-page="overview" '
+        'aria-labelledby="overview-title">'
+        + page_head(
+            "overview",
+            "Overview",
+            "The state of this audit: how many calls need action, what to look at first, "
+            "and whether Argus itself can be trusted. Every figure opens the calls behind it.",
+            f"Audit · {audit_crumb(r)}",
+        )
+        + status_banner(r, compact=True)
         + _figures(r)
-        + '<div class="columns"><section class="attention" aria-labelledby="attention-title">'
+        + '<div class="grid-main"><div class="col">'
         + _attention(r)
-        + '</section><aside class="period" aria-labelledby="period-title">'
+        + '</div><div class="col">'
+        + _health(r)
         + _period(r)
-        + "</aside></div>"
+        + "</div></div>"
         + _detection(r)
         + "</section>"
     )
 
 
-# --- 1. can Argus be trusted? ------------------------------------------------------------
-
-
-def integrity_line(r: ReportInputs) -> str:
-    s = r.statement
-    health = s["health"]
-    canaries = s["canaries"]
-    breaches = s["invariant_breaches"]
-    log = s["audit_log"]
-    facts = []
-    if canaries is not None:
-        facts.append(f"{canaries['caught']} of {canaries['planted']} planted test calls caught")
-    facts.append(f"{len(breaches)} invariant {'breach' if len(breaches) == 1 else 'breaches'}")
-    facts.append(f"audit log of {num(log['records'])} records sealed with a hash chain")
-    detail = " · ".join(facts)
-    if health == "HEALTHY":
-        kind, text = "ok", "Argus checked itself and found nothing wrong."
-    elif health == "DEGRADED":
-        missed = ", ".join(canaries["missed_rules"]) if canaries else ""
-        reasons = []
-        if missed:
-            reasons.append(f"planted violations of {missed} were not caught")
-        reasons += breaches
-        kind = "bad"
-        text = (
-            "Argus failed a self-check, so these results may be incomplete: "
-            + "; ".join(reasons)
-            + "."
-        )
-    else:
-        kind = "neutral"
-        text = "Argus did not test itself in this run (no test calls were planted)."
-    return (
-        f'<div class="selfcheck {kind}" data-health="{escape(health)}">'
-        f"{dot(kind)}<p><strong>{escape(text)}</strong> "
-        f'<span class="muted">{escape(detail)}</span></p>'
-        f'<a class="go" href="{route("integrity")}">Integrity</a></div>'
-    )
-
-
-# --- 2. how bad is it? -------------------------------------------------------------------
-
-
-def _headline(r: ReportInputs) -> str:
-    s = r.statement
-    total = s["calls_audited"]
-    verdicts = s["verdicts"]
-    failed, review, passed = verdicts["FAIL"], verdicts["ESCALATE"], verdicts["PASS"]
-    need = failed + review
-    critical_calls = calls_with_critical(r.verdicts)
-    if total == 0:
-        title, sub = "No calls were audited", "The input had no readable calls."
-    elif need == 0:
-        title = f"All {num(total)} calls passed every rule"
-        sub = "Nothing needs action in this audit."
-    else:
-        title = f"{num(need)} of {num(total)} calls need action"
-        sub = (
-            f"{num(failed)} broke a rule · {num(review)} are waiting for a person to decide · "
-            f"{num(critical_calls)} have a critical violation"
-        )
-    bar = ""
-    if total:
-        parts = [
-            ("FAIL", "fail", "Failed", failed),
-            ("ESCALATE", "review", "Needs review", review),
-            ("PASS", "pass", "Passed", passed),
-        ]
-        segs = "".join(
-            f'<span class="seg-{cls}" style="flex-grow:{n}" title="{label}: {num(n)}"></span>'
-            for _, cls, label, n in parts
-            if n
-        )
-        keys = "".join(
-            f'<a class="key" href="{route("calls", verdict=v)}">{dot(cls)}{label} '
-            f'<span class="key-n">{num(n)}</span> <span class="muted">{share(n, total)}</span></a>'
-            for v, cls, label, n in parts
-        )
-        bar = (
-            f'<div class="verdict-bar" role="img" aria-label="{num(failed)} failed, '
-            f'{num(review)} need review, {num(passed)} passed">{segs}</div>'
-            f'<div class="keys">{keys}</div>'
-        )
-    return (
-        '<div class="hero">'
-        f'<h1 class="headline">{escape(title)}</h1><p class="subhead">{escape(sub)}</p>'
-        f"{bar}</div>"
-    )
+# --- key figures -----------------------------------------------------------------------------
 
 
 def _figures(r: ReportInputs) -> str:
     s = r.statement
     total = s["calls_audited"]
     verdicts = s["verdicts"]
-    need = verdicts["FAIL"] + verdicts["ESCALATE"]
-    versions = by_version(r)
-    batch = s["batch"]
+    failed, review, passed = verdicts["FAIL"], verdicts["ESCALATE"], verdicts["PASS"]
     critical_calls = calls_with_critical(r.verdicts)
     critical_findings = s["violations_by_severity"]["critical"]
-    unseen = next((c for c in split_catch(s) if c.split == "heldout"), None)
-    familiar = next((c for c in split_catch(s) if c.split == "dev"), None)
+    versions = by_version(r)
+    catches = {c.split: c for c in split_catch(s)}
+    unseen, familiar = catches.get("heldout"), catches.get("dev")
     if unseen is not None:
         catch_value = pct(unseen.rate)
-        catch_note = "of planted violations in phrasing Argus never trained on"
+        catch_sub = f"at least {pct(unseen.low)} (95%)"
         if familiar is not None:
-            catch_note += f" ({pct(familiar.rate)} on familiar phrasing)"
+            catch_sub += f" · familiar {pct(familiar.rate)}"
     else:
-        catch_value = "Not measured"
-        catch_note = "this batch has no labels to measure against"
-    figures = [
-        ("Calls audited", num(total),
-         f"{period(batch['first_day'], batch['last_day'])} · {len(versions)} agent "
-         f"version{'s' if len(versions) != 1 else ''}"),
-        ("Need action", num(need), f"{share(need, total)} of calls failed or need review"),
-        ("Critical", num(critical_calls),
-         f"calls with a critical violation ({num(critical_findings)} violations in all)"),
-        ("Caught on unseen phrasing", catch_value, catch_note),
+        catch_value, catch_sub = "–", "no labels to measure against"
+    cells = [
+        kpi("Calls audited", num(total),
+            f"{len(versions)} agent version{'s' * (len(versions) != 1)}"),
+        kpi("Failed", num(failed), f"{share(failed, total)} broke a rule",
+            route("calls", verdict="FAIL"), "bad"),
+        kpi("Needs review", num(review), f"{share(review, total)} for a person to decide",
+            route("calls", verdict="ESCALATE"), "warn"),
+        kpi("Passed", num(passed), f"{share(passed, total)} of calls",
+            route("calls", verdict="PASS"), "ok"),
+        kpi("Critical", num(critical_calls),
+            f"calls · {num(critical_findings)} violations", route("calls", severity="critical")),
+        kpi("Caught, unseen phrasing", catch_value, escape(catch_sub),
+            route("detection")),
     ]  # fmt: skip
-    items = "".join(
-        f'<div class="figure"><dt>{escape(label)}</dt><dd class="figure-value">{escape(value)}</dd>'
-        f'<dd class="figure-note">{escape(note)}</dd></div>'
-        for label, value, note in figures
-    )
-    return f'<dl class="figures">{items}</dl>'
+    split = ""
+    if total:
+        parts = [("fail", "Failed", failed), ("review", "Needs review", review),
+                 ("pass", "Passed", passed)]  # fmt: skip
+        segs = "".join(
+            f'<span class="seg-{cls}" style="flex-grow:{n}" title="{label}: {num(n)}"></span>'
+            for cls, label, n in parts
+            if n
+        )
+        split = (
+            f'<div class="dist" role="img" aria-label="{num(failed)} failed, {num(review)} '
+            f'need review, {num(passed)} passed">{segs}</div>'
+        )
+    return kpis(cells, "Audit figures") + split
 
 
-# --- 3. what needs attention -------------------------------------------------------------
+# --- what needs attention ----------------------------------------------------------------------
 
 
 def _spark(values: tuple[int, ...]) -> str:
@@ -189,13 +139,14 @@ def _spark(values: tuple[int, ...]) -> str:
     return f'<span class="spark" aria-hidden="true">{bars}</span>'
 
 
-def _row(href: str, marker: str, title: str, sub: str, figure: str, extra: str = "") -> str:
+def _row(href: str, kind: str, title: str, sub: str, figure: str, spark: str = "") -> str:
     return (
-        f'<li><a class="att-row" href="{href}">{marker}'
-        f'<span class="att-main"><span class="att-title">{title}</span>'
-        f'<span class="att-sub">{sub}</span></span>{extra}'
-        f'<span class="att-figure">{figure}</span><span class="arrow" aria-hidden="true">'
-        "</span></a></li>"
+        f'<li><a class="issue" href="{href}"><span class="is-kind">{kind}</span>'
+        f'<span class="is-main"><span class="is-title">{title}</span>'
+        f'<span class="is-sub">{sub}</span></span>'
+        f'<span class="is-spark">{spark}</span>'
+        f'<span class="is-figure">{figure}</span><span class="chev" aria-hidden="true"></span>'
+        "</a></li>"
     )
 
 
@@ -213,17 +164,17 @@ def _drift_rows(r: ReportInputs) -> list[str]:
             if alarm["detection"]["hours"] is not None:
                 when += f" ({alarm['detection']['hours']} h)"
         sub = (
-            f"Agent {escape(alarm['version'])} breaks it on {pct(alarm['rate'])} of calls, "
+            f"Agent {escape(alarm['version'])}: {pct(alarm['rate'])} of calls, against "
             f"{pct(alarm['baseline_rate'])} on {escape(drift['baseline'])}{escape(when)}"
         )
         figure = f"{ratio:.1f}×" if ratio else "new"
         rows.append(
             _row(
                 route("calls", rule=alarm["rule"], version=alarm["version"]),
-                dot("warn", "changed"),
-                f'<span class="tag changed">Changed</span> {escape(info.title)}',
+                chip("warn", "Got worse"),
+                f'{escape(info.title)} <span class="mono muted">{escape(info.id)}</span>',
                 sub,
-                f'<span class="fig-n">{figure}</span><span class="fig-l">the old rate</span>',
+                f'<span class="fig-n">{figure}</span><span class="fig-l">old rate</span>',
             )
         )
     return rows
@@ -235,18 +186,14 @@ def _rule_rows(activity: dict[str, RuleActivity], total: int) -> tuple[list[str]
     rows = []
     for item in broken[:TOP_RULES]:
         info = item.info
-        sub = (
-            f'<span class="sev">{escape(info.severity)}</span> · '
-            f'{escape(LAYER_NAMES[info.layer])} · <span class="mono">{escape(info.id)}</span>'
-        )
         rows.append(
             _row(
                 route("calls", rule=info.id),
-                dot(info.severity, info.severity),
-                escape(info.title),
-                sub,
+                chip(info.severity, info.severity.capitalize()),
+                f'{escape(info.title)} <span class="mono muted">{escape(info.id)}</span>',
+                escape(LAYER_NAMES[info.layer]),
                 f'<span class="fig-n">{num(item.violating)}</span>'
-                f'<span class="fig-l">calls · {share(item.violating, total)}</span>',
+                f'<span class="fig-l">{share(item.violating, total)}</span>',
                 _spark(item.by_day),
             )
         )
@@ -258,13 +205,13 @@ def _review_row(r: ReportInputs) -> str:
     if not review:
         return ""
     reasons = review_reasons(r)[:TOP_REASONS]
-    sub = " · ".join(f"{escape(info.title)} ({num(n)})" for info, n in reasons)
+    sub = " · ".join(f"{escape(info.id)} {num(n)}" for info, n in reasons)
     return _row(
         route("calls", verdict="ESCALATE"),
-        dot("warn"),
-        f"{num(review)} calls are waiting for a person to decide",
+        chip("warn", "Review queue"),
+        "Calls waiting for a person to decide",
         f"Most common reasons: {sub}" if sub else "",
-        f'<span class="fig-n">{num(review)}</span><span class="fig-l">to review</span>',
+        f'<span class="fig-n">{num(review)}</span><span class="fig-l">calls</span>',
     )
 
 
@@ -277,8 +224,8 @@ def _attention(r: ReportInputs) -> str:
         rows.append(
             _row(
                 route("integrity"),
-                dot("warn"),
-                "Some rules ran in fail-closed mode",
+                chip("warn", "Fail-closed"),
+                "Some rules could not be checked",
                 "Inputs they need were missing, so their calls were escalated: "
                 + escape(", ".join(s["degraded_rules"])),
                 "",
@@ -288,28 +235,51 @@ def _attention(r: ReportInputs) -> str:
     review = _review_row(r)
     if review:
         rows.append(review)
-    head = (
-        '<div class="sec-head"><h2 id="attention-title">What needs attention</h2>'
-        '<p class="lede">Ranked: what changed first, then the most serious rules by the number '
-        "of calls they affect, then the review queue. Each row opens the matching calls.</p></div>"
-    )
     if not rows:
-        return head + (
-            '<div class="empty"><p class="empty-title">Nothing needs attention</p>'
-            "<p>No rule was broken and no call is waiting for review.</p></div>"
+        body = empty("Nothing needs attention", "No rule was broken and no call is waiting.")
+    else:
+        body = (
+            '<div class="list-head issue-head" aria-hidden="true"><span>Type</span>'
+            '<span>Issue</span><span>By day</span><span class="num">Calls</span><span></span>'
+            f'</div><ul class="issues">{"".join(rows)}</ul>'
         )
     more = (
         f'<a class="go" href="{route("rules")}">All {broken} rules with violations</a>'
         if broken > TOP_RULES
         else f'<a class="go" href="{route("rules")}">All rules</a>'
     )
-    return head + f'<ul class="att-list">{"".join(rows)}</ul><p class="sec-foot">{more}</p>'
+    return panel(
+        "Needs attention",
+        body,
+        pid="attention-title",
+        sub="Behaviour changes first, then the most serious rules by calls affected, then "
+        "the review queue.",
+        flush=True,
+        foot=more,
+    )
 
 
-# --- 4. better or worse, within this audit ------------------------------------------------
+# --- audit health and trend ------------------------------------------------------------------
 
 
-def _bar(bucket: Bucket) -> str:
+def _health(r: ReportInputs) -> str:
+    items = []
+    for check in [*checks(r), drift_check(r)]:
+        target = "agents" if check.key == "drift" else "checks"
+        items.append(
+            f'<li><a href="{route("integrity", tab=target)}">'
+            f'{dot(check.kind, STATUS[check.kind])}<span class="h-title">{escape(check.title)}'
+            f'</span><span class="h-result">{check.result}</span></a></li>'
+        )
+    return panel(
+        "Audit health",
+        f'<ul class="health-list">{"".join(items)}</ul>',
+        pid="health-title",
+        flush=True,
+    )
+
+
+def _mini(bucket: Bucket) -> str:
     return (
         '<span class="mini-bar" aria-hidden="true">'
         f'<i class="seg-fail" style="width:{bucket.fail_share * 100:.1f}%"></i>'
@@ -325,29 +295,18 @@ def _period(r: ReportInputs) -> str:
     for alarm in drift["alarms"]:
         if alarm["alarm"]:
             alarms[alarm["version"]] = alarms.get(alarm["version"], 0) + 1
-    out = [
-        '<div class="sec-head"><h2 id="period-title">This audit period</h2>'
-        '<p class="lede">Share of each day\'s calls: '
-        f'<span class="key">{dot("fail")}failed</span> '
-        f'<span class="key">{dot("review")}need review</span></p></div>'
-    ]
+    body = []
     if days:
         rows = "".join(
-            f'<li><span class="p-label">{escape(day_label(b.label))}</span>{_bar(b)}'
+            f'<li><span class="p-label">{escape(day_label(b.label))}</span>{_mini(b)}'
             f'<span class="p-n">{pct(b.fail_share, 0)}</span></li>'
             for b in days
         )
-        out.append(f'<ul class="p-list">{rows}</ul>')
-        if len(days) > 1:
-            low = min(days, key=lambda b: b.fail_share)
-            high = max(days, key=lambda b: b.fail_share)
-            out.append(
-                f'<p class="note">Failed share ranged from {pct(low.fail_share)} '
-                f"({escape(day_label(low.label))}) to {pct(high.fail_share)} "
-                f"({escape(day_label(high.label))}).</p>"
-            )
+        body.append(f'<ul class="p-list">{rows}</ul>')
     else:
-        out.append('<p class="note">Calls carry no start times, so there is no daily view.</p>')
+        body.append(
+            '<p class="muted pad">Calls carry no start times, so there is no daily view.</p>'
+        )
     if versions:
         version_rows = []
         for index, bucket in enumerate(versions):
@@ -356,73 +315,90 @@ def _period(r: ReportInputs) -> str:
                 tags.append('<span class="tag">baseline</span>')
             if alarms.get(bucket.label):
                 n = alarms[bucket.label]
-                tags.append(
-                    f'<span class="tag changed">{n} rule{"s" if n > 1 else ""} worse</span>'
-                )
+                tags.append(f'<span class="tag warn">{n} rule{"s" * (n > 1)} worse</span>')
             version_rows.append(
                 f'<li><a href="{route("calls", version=bucket.label)}">'
                 f'<span class="p-label mono">{escape(bucket.label)}</span>{"".join(tags)}'
                 f'<span class="p-sub">{num(bucket.calls)} calls</span>'
-                f'<span class="p-n">{pct(bucket.fail_share)} failed</span></a></li>'
+                f'<span class="p-n">{pct(bucket.fail_share)}</span></a></li>'
             )
-        out.append(
-            '<h3 class="minor-head">By agent version</h3>'
+        body.append(
+            '<p class="sub-head">By agent version</p>'
             f'<ul class="p-list versions">{"".join(version_rows)}</ul>'
         )
-    out.append(
-        '<p class="note muted">Covers this audit only. Earlier audits are not stored in this '
-        "report, so there is no earlier history to compare against.</p>"
+    legend = (
+        f'<span class="key">{dot("fail")}failed</span>'
+        f'<span class="key">{dot("review")}needs review</span>'
     )
-    return "".join(out)
+    return panel(
+        "Failed share by day",
+        "".join(body),
+        pid="period-title",
+        actions=legend,
+        flush=True,
+        foot=about(
+            "Why there is no longer history",
+            "<p>The report covers this audit only. Earlier audits are not stored in it, so "
+            "trends are within the period: by day and by agent version.</p>",
+        ),
+    )
 
 
-# --- 5. how much does Argus catch? -----------------------------------------------------------
+# --- how much does Argus catch? -----------------------------------------------------------------
 
 
 def _detection(r: ReportInputs) -> str:
     s = r.statement
-    head = (
-        '<section class="catch" aria-labelledby="catch-title"><div class="sec-head">'
-        '<h2 id="catch-title">How much Argus catches</h2>'
-    )
     unflagged = s["unflagged"]
     bound: dict[str, Any] | None = unflagged.get("bound")
     catches = split_catch(s)
+    link = f'<a class="go" href="{route("detection")}">Detection quality, calibration and cost</a>'
     if not catches:
-        sample = (
-            f"{num(unflagged['sampled'])} randomly chosen passed calls are listed in "
-            "out/review_sample.jsonl. Once reviewers mark them, they bound how many violations "
-            "the passed calls hide."
+        return panel(
+            "Detection reliability",
+            empty(
+                "Not measured on this batch",
+                f"This batch has no labels, so the catch rate cannot be measured. "
+                f"{num(unflagged['sampled'])} randomly chosen passed calls are listed in "
+                "out/review_sample.jsonl; once reviewers mark them they bound what passed "
+                "calls hide.",
+            ),
+            pid="catch-title",
+            foot=link,
         )
-        return head + (
-            '<p class="lede">This batch has no labels, so the catch rate cannot be measured '
-            f"on it.</p></div><p>{escape(sample)}</p>"
-            f'<p class="sec-foot"><a class="go" href="{route("detection")}">Detection</a></p>'
-            "</section>"
-        )
-    cells = []
+    rows = []
     for c in catches:
         label, description = SPLIT_LABELS[c.split]
-        cells.append(
-            f'<div class="catch-cell"><p class="catch-label">{escape(label)}</p>'
-            f'<p class="catch-value">{pct(c.rate)}</p>'
-            f'<p class="catch-note">{num(c.caught)} of {num(c.planted)} planted violations · '
-            f"at least {pct(c.low)} (95%)</p>"
-            f'<p class="catch-desc">{escape(description)}</p></div>'
+        rows.append(
+            f'<tr><th scope="row"><span class="t-strong">{escape(label)}</span>'
+            f'<span class="t-sub">{escape(description)}</span></th>'
+            f'<td class="bar-cell">{bar(c.rate, "accent", c.low)}</td>'
+            f'<td class="num"><strong>{pct(c.rate)}</strong></td>'
+            f'<td class="num">{pct(c.low)}</td>'
+            f'<td class="num">{num(c.caught)} / {num(c.planted)}</td></tr>'
         )
     if bound is not None:
-        cells.append(
-            '<div class="catch-cell"><p class="catch-label">Hidden among passed calls</p>'
-            f'<p class="catch-value">≤ {pct(bound["upper_bound"])}</p>'
-            f'<p class="catch-note">{bound["violations_found"]} violations in '
-            f"{num(bound['unflagged_sampled'])} randomly sampled passed calls · 95% bound</p>"
-            '<p class="catch-desc">the share of passed calls that may still break a rule</p></div>'
+        rows.append(
+            '<tr><th scope="row"><span class="t-strong">Hidden among passed calls</span>'
+            '<span class="t-sub">randomly sampled passed calls, checked against labels</span>'
+            "</th><td></td>"
+            f'<td class="num"><strong>≤ {pct(bound["upper_bound"])}</strong></td>'
+            '<td class="num muted">upper bound</td>'
+            f'<td class="num">{bound["violations_found"]} / '
+            f"{num(bound['unflagged_sampled'])}</td></tr>"
         )
-    return (
-        head
-        + '<p class="lede">Violations were planted in the labelled calls, so the catch rate can '
-        "be measured. Caught means the call failed or was sent for review.</p></div>"
-        + f'<div class="catch-grid">{"".join(cells)}</div>'
-        + f'<p class="sec-foot"><a class="go" href="{route("detection")}">Detection quality, '
-        "calibration and cost</a></p></section>"
+    body = (
+        '<div class="table-wrap"><table class="data"><thead><tr><th>Data</th>'
+        '<th class="bar-cell">Caught</th><th class="num">Rate</th>'
+        '<th class="num">95% lower bound</th><th class="num">Caught / planted</th></tr>'
+        f"</thead><tbody>{''.join(rows)}</tbody></table></div>"
+    )
+    return panel(
+        "Detection reliability",
+        body,
+        pid="catch-title",
+        sub="Share of planted violations Argus caught (failed or sent for review), by how "
+        "unfamiliar the wording was.",
+        flush=True,
+        foot=link,
     )

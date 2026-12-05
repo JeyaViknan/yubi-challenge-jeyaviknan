@@ -1,19 +1,34 @@
 """The Integrity page: can these results be trusted, and did agent behaviour change?
 
-Two groups, kept apart on purpose. "Argus self-checks" is about the auditor (planted
-test calls, run-time invariants, the sealed audit log, the passed-call sample, input
-quality). "Agent behaviour by version" is about the audited agents (drift alarms).
+Two tabs, kept apart on purpose. "Auditor self-checks" is about Argus (planted test calls,
+run-time invariants, the sealed audit log, the passed-call sample, input quality).
+"Agent behaviour" is about the audited agents (drift alarms by version). The same check
+summaries feed the Overview's health panel, so the two pages cannot disagree.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from html import escape
 from typing import TYPE_CHECKING, Any
 
 from voxassure.assurance.drift import CUSUM_THRESHOLD, cusum_path
-from voxassure.report.facts import LAYER_NAMES, rule_info
+from voxassure.report.facts import LAYER_NAMES, audit_crumb, rule_info
 from voxassure.report.svg import Axes, Guide, Marker, Series, line_chart, nice_ticks
-from voxassure.report.ui import dot, empty, head, more, num, pct, route, table
+from voxassure.report.ui import (
+    about,
+    chip,
+    empty,
+    kpi,
+    kpis,
+    num,
+    page_head,
+    panel,
+    pct,
+    route,
+    table,
+    tabs,
+)
 
 if TYPE_CHECKING:
     from voxassure.report.html import ReportInputs
@@ -24,57 +39,179 @@ INVARIANTS = (
     ("I4", "Every piece of evidence points at a turn that exists in the call."),
     ("I13", "Every verdict is stamped with this policy pack and auditor version."),
 )
-HEALTH_TEXT = {
-    "HEALTHY": "Every planted test call on an exact rule was caught and no run-time check "
-    "failed. The results below can be relied on as far as these checks reach.",
-    "DEGRADED": "A planted test call on an exact rule was missed, or a run-time check failed. "
-    "Treat this audit as incomplete; `voxassure run --strict` exits 3 in this state.",
-    "UNKNOWN": "No test calls were planted in this run (--no-canaries), so nothing confirmed "
-    "that Argus was working.",
+STATUS = {"ok": "Passed", "warn": "Attention", "bad": "Failed", "neutral": "Not run"}
+HEALTH = {
+    "HEALTHY": (
+        "ok",
+        "Argus passed its self-checks on this audit",
+        "Every planted test call on an exact rule was caught and no run-time check failed. "
+        "The results can be relied on as far as these checks reach.",
+    ),
+    "DEGRADED": (
+        "bad",
+        "Argus failed a self-check: treat this audit as incomplete",
+        "A planted test call on an exact rule was missed, or a run-time check failed. "
+        "`voxassure run --strict` exits 3 in this state.",
+    ),
+    "UNKNOWN": (
+        "neutral",
+        "Argus did not test itself on this audit",
+        "No test calls were planted (--no-canaries), so nothing confirmed that Argus was working.",
+    ),
 }
+
+
+@dataclass(frozen=True)
+class Check:
+    key: str
+    title: str
+    kind: str  # ok | warn | bad | neutral
+    result: str  # short, escaped
+    guarantee: str  # what passing this check means, escaped
+    detail: str = ""  # HTML shown when the row is opened
+
+
+def status_banner(r: ReportInputs, compact: bool = False) -> str:
+    """The health statement both the Overview and Integrity open with."""
+    s = r.statement
+    health = s["health"]
+    kind, title, text = HEALTH.get(health, ("neutral", health, ""))
+    if compact:
+        facts = [c.title + ": " + c.result for c in checks(r)[:3]]
+        text = " · ".join(facts)
+    link = f'<a class="go" href="{route("integrity")}">Integrity</a>' if compact else ""
+    return (
+        f'<div class="banner {kind}" data-health="{escape(health)}">'
+        f'<span class="banner-ico {kind}" aria-hidden="true"></span>'
+        f'<div class="banner-text"><p class="banner-title">{escape(title)}</p>'
+        f"<p>{escape(text)}</p></div>{link}</div>"
+    )
+
+
+def checks(r: ReportInputs) -> list[Check]:
+    s = r.statement
+    return [_canaries(r), _invariants(s), _audit_log(s), _sample(s), _inputs(s)]
+
+
+def drift_check(r: ReportInputs) -> Check:
+    drift = r.statement["drift"]
+    if drift["baseline"] is None or not drift["checked"]:
+        return Check("drift", "Agent behaviour", "neutral", "one version", "")
+    n = sum(1 for a in drift["alarms"] if a["alarm"])
+    if n:
+        return Check("drift", "Agent behaviour", "warn", f"{n} drift alarm{'s' * (n > 1)}", "")
+    return Check("drift", "Agent behaviour", "ok", "no drift alarms", "")
 
 
 def integrity_page(r: ReportInputs) -> str:
     s = r.statement
-    health = s["health"]
-    kind = {"HEALTHY": "ok", "DEGRADED": "bad"}.get(health, "neutral")
-    label = {"HEALTHY": "Working as designed", "DEGRADED": "Degraded", "UNKNOWN": "Not checked"}
+    canaries = s["canaries"]
+    unflagged = s["unflagged"].get("bound")
+    ingest = s["ingest"]
+    problems = ingest["errors"] + ingest["conflicts"] + len(s["degraded_rules"])
+    drift = drift_check(r)
+    figures = kpis(
+        [
+            kpi(
+                "Planted test calls",
+                f"{canaries['caught']}/{canaries['planted']}" if canaries else "–",
+                "caught" if canaries else "not planted",
+                tone="ok"
+                if canaries and canaries["status"] == "HEALTHY"
+                else ("bad" if canaries else "neutral"),
+            ),
+            kpi(
+                "Invariant breaches",
+                num(len(s["invariant_breaches"])),
+                "checked on this run",
+                tone="bad" if s["invariant_breaches"] else "ok",
+            ),
+            kpi("Audit log", num(s["audit_log"]["records"]), "records, hash-chained", tone="ok"),
+            kpi(
+                "Hidden in passed calls",
+                f"≤ {pct(unflagged['upper_bound'])}" if unflagged else "–",
+                "95% upper bound" if unflagged else "awaiting review",
+                tone=("ok" if unflagged["upper_bound"] <= 0.05 else "warn")
+                if unflagged
+                else "neutral",
+            ),
+            kpi(
+                "Input issues",
+                num(problems),
+                "malformed, conflicting or fail-closed",
+                tone="warn" if problems else "ok",
+            ),
+            kpi(
+                "Drift alarms",
+                drift.result.split(" ")[0] if drift.kind == "warn" else "0",
+                "between agent versions" if drift.kind != "neutral" else "one agent version",
+                route("integrity", tab="agents"),
+                drift.kind,
+            ),
+        ],
+        "Integrity figures",
+    )
+    alarm_count = sum(1 for a in s["drift"]["alarms"] if a["alarm"])
+    agents_label = "Agent behaviour" + (
+        f' <span class="tab-n warn">{alarm_count}</span>' if alarm_count else ""
+    )
     return (
         '<section class="page page-integrity" data-page="integrity" '
         'aria-labelledby="integrity-title">'
-        '<div class="page-head"><h1 id="integrity-title">Integrity</h1>'
-        '<p class="lede">Whether Argus itself can be trusted on this audit, and whether the '
-        "audited agents changed behaviour between versions.</p></div>"
-        f'<div class="status-block {kind}">{dot(kind)}<div><p class="status-title">'
-        f"Argus: {escape(label.get(health, health))}</p>"
-        f"<p>{escape(HEALTH_TEXT.get(health, ''))}</p></div></div>"
-        + head("Argus self-checks", "Each check tests the auditor, not the agents.")
-        + '<ul class="checks">'
-        + _canaries(r)
-        + _invariants(s)
-        + _audit_log(s)
-        + _sample(s)
-        + _inputs(s)
-        + "</ul>"
-        + _drift(r)
+        + page_head(
+            "integrity",
+            "Integrity",
+            "Whether Argus can be trusted on this audit, and whether the audited agents "
+            "changed behaviour between versions.",
+            f"Audit · {audit_crumb(r)}",
+        )
+        + status_banner(r)
+        + figures
+        + tabs(
+            "integrity",
+            [
+                ("checks", "Auditor self-checks", _checks_panel(r)),
+                ("agents", agents_label, _drift(r)),
+            ],
+        )
         + "</section>"
     )
 
 
-def _check(kind: str, title: str, result: str, body: str, detail: str = "") -> str:
-    return (
-        f'<li class="check">{dot(kind)}<div class="check-main"><p class="check-title">'
-        f'{escape(title)}<span class="check-result">{result}</span></p>'
-        f'<p class="check-body">{body}</p>{detail}</div></li>'
+def _checks_panel(r: ReportInputs) -> str:
+    rows = []
+    for check in checks(r):
+        rows.append(
+            f'<details class="check-row" id="check-{check.key}"><summary>'
+            f'<span class="cr-status">{chip(check.kind, STATUS[check.kind])}</span>'
+            f'<span class="cr-main"><span class="cr-title">{escape(check.title)}</span>'
+            f'<span class="cr-what">{check.guarantee}</span></span>'
+            f'<span class="cr-result">{check.result}</span>'
+            '<span class="chev" aria-hidden="true"></span></summary>'
+            f'<div class="cr-detail">{check.detail}</div></details>'
+        )
+    header = (
+        '<div class="list-head checks-head" aria-hidden="true"><span>Status</span>'
+        "<span>Check</span>"
+        '<span class="num">Result</span><span></span></div>'
+    )
+    return panel(
+        "Self-checks",
+        header + "".join(rows),
+        pid="checks-title",
+        sub="Each check tests the auditor, not the agents. Open a row for the evidence.",
+        flush=True,
     )
 
 
-def _canaries(r: ReportInputs) -> str:
+def _canaries(r: ReportInputs) -> Check:
     canaries = r.canaries
+    title = "Planted test calls (canaries)"
     if canaries is None:
-        return _check(
+        return Check(
+            "canaries",
+            title,
             "neutral",
-            "Planted test calls (canaries)",
             "not planted",
             "This run had --no-canaries, so no known-violating calls were mixed in.",
         )
@@ -82,11 +219,7 @@ def _canaries(r: ReportInputs) -> str:
     rows = []
     for row in canaries["rows"]:
         info = rule_info(r.policy, row["rule"])
-        result = (
-            '<span class="ok-text">caught</span>'
-            if row["caught"]
-            else '<span class="bad-text">missed</span>'
-        )
+        result = chip("ok", "caught") if row["caught"] else chip("bad", "missed")
         rows.append(
             [
                 f'{escape(info.title)} <span class="mono muted">{escape(info.id)}</span>',
@@ -95,112 +228,128 @@ def _canaries(r: ReportInputs) -> str:
                 f'<span class="mono">{escape(row["id_hash"][:16])}</span>',
             ]
         )
-    detail = more(
-        "Show each planted call",
-        table(["Rule broken on purpose", "Detected by", "Result", "Salted id hash"], rows),
+    detail = (
+        f"<p>Exact rules: {canaries['deterministic_caught']} of "
+        f"{canaries['deterministic_planted']} caught; these decide health. A missed "
+        "language-model canary is listed but does not, since those rules have a designed miss "
+        "rate.</p>"
+        + table(["Rule broken on purpose", "Detected by", "Result", "Salted id hash"], rows)
     )
-    return _check(
+    return Check(
+        "canaries",
+        title,
         kind,
-        "Planted test calls (canaries)",
         f"{canaries['caught']} of {canaries['planted']} caught",
-        f"Known-violating calls were mixed blind into the batch, audited like any other and "
-        f"removed before anything was counted. Exact rules: {canaries['deterministic_caught']} "
-        f"of {canaries['deterministic_planted']}; these decide health. A missed "
-        "language-model canary is listed but does not, since those rules have a designed "
-        "miss rate.",
+        "Known-violating calls were mixed blind into the batch, audited like any other and "
+        "removed before anything was counted.",
         detail,
     )
 
 
-def _invariants(s: dict[str, Any]) -> str:
+def _invariants(s: dict[str, Any]) -> Check:
     breaches = s["invariant_breaches"]
     items = "".join(f'<li><span class="mono">{k}</span> {escape(v)}</li>' for k, v in INVARIANTS)
     if breaches:
         items += "".join(f'<li class="bad-text">{escape(b)}</li>' for b in breaches)
-    return _check(
-        "bad" if breaches else "ok",
+    return Check(
+        "invariants",
         "Run-time invariants",
+        "bad" if breaches else "ok",
         f"{len(breaches)} {'breach' if len(breaches) == 1 else 'breaches'}",
         "Properties checked on this run's own outputs before they were written.",
         f'<ul class="plain">{items}</ul>',
     )
 
 
-def _audit_log(s: dict[str, Any]) -> str:
+def _audit_log(s: dict[str, Any]) -> Check:
     log = s["audit_log"]
-    return _check(
-        "ok",
+    return Check(
+        "log",
         "Audit log",
+        "ok",
         f"{num(log['records'])} records",
-        "Every verdict is recorded by hash in an append-only log where each record seals the "
-        "one before it, so a changed or removed record breaks the chain. This page cannot "
-        "check the file itself; run the command below.",
+        "Every verdict is recorded by hash; each record seals the one before it.",
+        "<p>A changed or removed record breaks the chain. This page cannot check the file "
+        "itself; run the command below.</p>"
         f'<p class="hash"><span class="muted">Head</span> <code>{escape(log["head"])}</code></p>'
         "<p><code>voxassure verify-log --log out/audit_log.jsonl</code></p>",
     )
 
 
-def _sample(s: dict[str, Any]) -> str:
+def _sample(s: dict[str, Any]) -> Check:
     unflagged = s["unflagged"]
     bound = unflagged.get("bound")
+    formula = f'<p class="muted">{escape(unflagged["formula"])}</p>'
     if bound is None:
-        return _check(
-            "neutral",
+        return Check(
+            "sample",
             "Passed-call sample",
+            "neutral",
             f"{num(unflagged['sampled'])} awaiting review",
-            f"{num(unflagged['sampled'])} randomly chosen passed calls are in "
+            "Randomly chosen passed calls, to bound violations hidden among them.",
+            f"<p>{num(unflagged['sampled'])} randomly chosen passed calls are in "
             "out/review_sample.jsonl. Once reviewers mark them, they give an upper bound on "
-            "violations hidden among passed calls.",
-            f'<p class="note muted">{escape(unflagged["formula"])}</p>',
+            f"violations hidden among passed calls.</p>{formula}",
         )
-    return _check(
-        "ok" if bound["upper_bound"] <= 0.05 else "warn",
+    return Check(
+        "sample",
         "Passed-call sample",
+        "ok" if bound["upper_bound"] <= 0.05 else "warn",
         f"≤ {pct(bound['upper_bound'])} hidden",
-        f"Of {num(bound['unflagged_sampled'])} randomly sampled passed calls, "
+        "Randomly chosen passed calls, checked against labels, bound what passed calls hide.",
+        f"<p>Of {num(bound['unflagged_sampled'])} randomly sampled passed calls, "
         f"{bound['violations_found']} had a real violation (the labels play the reviewers). "
         f"So at most {pct(bound['upper_bound'])} of passed calls break a rule, with 95% "
-        "confidence (one-sided Clopper-Pearson).",
-        f'<p class="note muted">{escape(unflagged["formula"])}</p>',
+        f"confidence (one-sided Clopper-Pearson).</p>{formula}",
     )
 
 
-def _inputs(s: dict[str, Any]) -> str:
+def _inputs(s: dict[str, Any]) -> Check:
     ingest = s["ingest"]
     degraded = s["degraded_rules"]
     problems = ingest["errors"] + ingest["conflicts"] + len(degraded)
-    body = (
-        f"{num(ingest['errors'])} malformed records skipped · "
-        f"{num(ingest['duplicates_dropped'])} duplicates dropped · "
-        f"{num(ingest['conflicts'])} conflicting records · fail-closed rules: "
-        f"{escape(', '.join(degraded)) if degraded else 'none'} · "
-        f"{num(s['incidents'])} incident records written to out/incidents/"
-    )
-    return _check(
-        "warn" if problems else "ok",
+    rows = [
+        ["Malformed records skipped", num(ingest["errors"])],
+        ["Duplicates dropped", num(ingest["duplicates_dropped"])],
+        ["Conflicting records", num(ingest["conflicts"])],
+        ["Rules in fail-closed mode", escape(", ".join(degraded)) if degraded else "none"],
+        ["Incident records written to out/incidents/", num(s["incidents"])],
+    ]
+    return Check(
+        "inputs",
         "Input quality",
-        "issues found" if problems else "clean",
-        body,
+        "warn" if problems else "ok",
+        f"{num(problems)} issue{'s' * (problems != 1)}" if problems else "clean",
+        "Bad or missing inputs are counted and their rules fail closed, never passed.",
+        table(["Input", "Count"], rows, numeric={1}),
     )
 
 
 def _drift(r: ReportInputs) -> str:
     drift = r.statement["drift"]
-    title = "Agent behaviour by version"
+    method = about(
+        "How drift is detected",
+        f"<p>Each newer agent version is compared rule by rule with the baseline "
+        f"{escape(str(drift['baseline']))}. An alarm needs a significant rise (one-sided z ≥ 3) "
+        "and at least 5 violations. A CUSUM on each alarmed pair shows how many calls it took "
+        "to notice. Uses findings, not labels, so it works on any batch.</p>",
+    )
     if drift["baseline"] is None or not drift["checked"]:
-        return head(title) + empty(
-            "Only one agent version",
-            "Drift is measured by comparing agent versions; this batch has one.",
+        return panel(
+            "Drift alarms",
+            empty(
+                "Only one agent version",
+                "Drift is measured by comparing agent versions; this batch has one.",
+            ),
+            pid="drift-title",
         )
     alarms = [a for a in drift["alarms"] if a["alarm"]]
-    lede = (
-        f"Each newer version is compared rule by rule with {escape(drift['baseline'])}. An "
-        "alarm needs a significant rise (one-sided z ≥ 3) and at least 5 violations. Uses "
-        "findings, not labels, so it works on any batch."
-    )
     if not alarms:
-        return head(title, lede) + (
-            f'<p class="ok-text">No alarms across {len(drift["checked"])} version-rule pairs.</p>'
+        return panel(
+            "Drift alarms",
+            f'<p class="ok-text">No alarms across {len(drift["checked"])} version-rule pairs.'
+            f"</p>{method}",
+            pid="drift-title",
         )
     rows = []
     for alarm in alarms:
@@ -218,28 +367,27 @@ def _drift(r: ReportInputs) -> str:
                 f'<span class="mono">{escape(alarm["version"])}</span>',
                 f"{pct(alarm['baseline_rate'])} "
                 f'<span class="muted">n={num(alarm["n_baseline"])}</span>',
-                f'{pct(alarm["rate"])} <span class="muted">n={num(alarm["n"])}</span>',
+                f"<strong>{pct(alarm['rate'])}</strong> "
+                f'<span class="muted">n={num(alarm["n"])}</span>',
                 f"{alarm['z']:.1f}",
                 after,
             ]
         )
     charts = "".join(_cusum_chart(r, alarm) for alarm in alarms[:MAX_DRIFT_CHARTS])
-    return (
-        head(title, lede)
-        + table(
-            [
-                "Rule",
-                "Version",
-                f"Rate on {escape(drift['baseline'])}",
-                "Rate",
-                "z",
-                "Flagged after",
-            ],
-            rows,
-            numeric={2, 3, 4},
-        )
-        + (f'<div class="charts">{charts}</div>' if charts else "")
-    )
+    alarm_table = table(
+        ["Rule", "Version", f"Rate on {escape(drift['baseline'])}", "Rate now", "z",
+         "Flagged after"],
+        rows,
+        numeric={2, 3, 4},
+    )  # fmt: skip
+    return panel(
+        "Drift alarms",
+        alarm_table,
+        pid="drift-title",
+        sub=f"Rules that got worse on a newer agent version than on {escape(drift['baseline'])}.",
+        flush=True,
+        foot=method,
+    ) + (f'<div class="charts">{charts}</div>' if charts else "")
 
 
 def _cusum_chart(r: ReportInputs, alarm: dict[str, Any]) -> str:
@@ -262,10 +410,11 @@ def _cusum_chart(r: ReportInputs, alarm: dict[str, Any]) -> str:
         [Guide(CUSUM_THRESHOLD, f"alarm line {CUSUM_THRESHOLD}")],
     )  # fmt: skip
     noticed = f"{alarm['detection']['calls']}" if alarm["detection"] else "–"
-    return (
-        f'<figure class="chart-card"><p class="fig-title">How fast the rise was noticed: '
-        f"{escape(info.title)}</p>{chart}<figcaption>The score climbs on every call that breaks "
-        "the rule and drifts down on clean ones. Crossing the line means a doubled rate is 100 "
-        f"times likelier than no change: here after {noticed} calls on "
-        f"{escape(alarm['version'])}.</figcaption></figure>"
+    return panel(
+        f"How fast the rise was noticed: {info.id}",
+        f'{chart}<p class="caption">The score climbs on every call that breaks '
+        f"{escape(info.title.lower())} and drifts down on clean ones. Crossing the line means "
+        "a doubled rate is 100 times likelier than no change: here after "
+        f"{noticed} calls on {escape(alarm['version'])}.</p>",
+        cls="chart-panel",
     )
